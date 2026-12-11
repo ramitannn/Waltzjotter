@@ -6,7 +6,7 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 - **Current step:** 0, 0b and 0c done. Next is step 1 (camera: pan and zoom).
 - **Last session:** 2026-12-11.
-- **State:** `flutter analyze` clean, `flutter test` passes (7 tests), Windows debug build succeeds. Git: branch `main`, first commit 575112c.
+- **State:** `flutter analyze` clean, `flutter test` passes (12 tests), Windows debug build succeeds. Git: branch `main`, first commit 575112c.
 
 ## Project in one paragraph
 
@@ -74,7 +74,7 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Pen: pressure width 30-100% of thickness. Pencil: narrower, shade lightens with light pressure (opaque blend, no beading)
 - [x] Eraser: whole-stroke eraser with outline cursor; pen's eraser end always erases
 - [x] Touch never draws (simple palm rejection until step 1 adds touch pan/zoom)
-- [x] Unit tests for the tool model (7 tests total pass)
+- [x] Unit tests for the tool model and stroke outline (12 tests pass)
 - [x] User feedback: thickness feels okay; app feels optimised
 
 ### Step 1: scaffold and camera
@@ -91,7 +91,9 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [ ] Stylus draws, inverted stylus erases, touch pans (route by `PointerDeviceKind`)
 - [ ] Palm rejection: drop touch while pen hovers or is down, plus about 500 ms grace
 - [ ] Stroke points in `Float32List` (x, y, pressure, time)
-- [ ] Pressure-to-width outlines (perfect-freehand), pressure curve setting
+- [x] Smooth filled stroke outlines: own perfect-freehand-style algorithm in `lib/domain/geometry/stroke_outline.dart` (streamline smoothing, pressure easing, round caps), drawn with quadratic midpoint curves. Fixes the pixelated look vs OneNote. No package needed.
+- [ ] Pressure curve setting
+- [ ] Incremental outline for very long live strokes (currently rebuilt each move; fine so far)
 - [ ] Live stroke on its own repaint layer; committed strokes cached in tiles
 - [ ] Viewport culling plus spatial index
 - [ ] Predictive points for the live stroke
@@ -171,3 +173,4 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - **2026-12-11 (later):** Release build still lags OneNote. Researched the Windows 11 delegated ink trail (DirectComposition): workable via our own topmost DComp target on the Flutter view HWND. Next: native spike 0b.
 - **2026-12-11 (later):** Built the native delegated ink trail (0b) and usable tools (0c): pen, pencil, eraser, colours, per-tool thickness, Freeform-style palette. Next: test the trail on the Spin 3 against OneNote.
 - **2026-12-11 (later):** Ink trail tested on the Spin 3: laggy with a weird offset. Removed it completely. Kept tools and prediction; user is happy with thickness and speed. Next: step 1 camera.
+- **2026-12-11 (later):** Strokes looked pixelated vs OneNote. Replaced per-segment lines with smoothed, filled outlines (own implementation, tested). Pencil now uses one shade per stroke until brush shaders.

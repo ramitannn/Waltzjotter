@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'dart:ui' show PointerDeviceKind;
 
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart' show kDebugMode, kProfileMode;
 import 'package:flutter/gestures.dart'
     show PointerCancelEvent, PointerHoverEvent, PointerUpEvent;
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/domain/geometry/stroke_outline.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 import 'package:waltzjotter/ui/palette/tool_palette.dart';
@@ -290,6 +292,8 @@ class _SpikeStroke {
   final List<Duration> times = [];
   Rect bounds = Rect.zero;
 
+  double _pressureSum = 0;
+
   void add(Offset p, double pressure, Duration t) {
     bounds = points.isEmpty
         ? Rect.fromCircle(center: p, radius: 0)
@@ -297,12 +301,15 @@ class _SpikeStroke {
     points.add(p);
     pressures.add(pressure);
     times.add(t);
+    _pressureSum += pressure;
   }
 
   double widthAt(int i) => InkWidths.at(minWidth, maxWidth, pressures[i]);
 
-  Color colorAt(int i) => tool == InkTool.pencil
-      ? pencilShade(color, AppColors.canvas, pressures[i])
+  /// One fill colour per stroke. Pencil shade follows the stroke's average
+  /// pressure; per-point shading returns with brush shaders in step 4.
+  Color get fillColor => tool == InkTool.pencil
+      ? pencilShade(color, AppColors.canvas, _pressureSum / points.length)
       : color;
 
   /// True if any sample lies within [radius] of [p], allowing for width.
@@ -402,22 +409,46 @@ class _LiveLayer extends ChangeNotifier {
   void changed() => notifyListeners();
 }
 
-void _paintStroke(Canvas canvas, _SpikeStroke s) {
-  final pts = s.points;
-  final paint = Paint()
-    ..strokeCap = StrokeCap.round
-    ..isAntiAlias = true;
-  if (pts.length == 1) {
-    canvas.drawCircle(pts.first, s.widthAt(0) / 2, paint..color = s.colorAt(0));
-    return;
+/// Draws a stroke as one smoothed, filled outline (no per-segment joins).
+/// [predicted] extends the live stroke towards where the pen is heading.
+void _paintStroke(Canvas canvas, _SpikeStroke s, {Offset? predicted}) {
+  final samples = <InkSample>[
+    for (var i = 0; i < s.points.length; i++)
+      (x: s.points[i].dx, y: s.points[i].dy, pressure: s.pressures[i]),
+    if (predicted != null)
+      (x: predicted.dx, y: predicted.dy, pressure: s.pressures.last),
+  ];
+  final outline = strokeOutline(
+    samples,
+    minWidth: s.minWidth,
+    maxWidth: s.maxWidth,
+  );
+  canvas.drawPath(
+    _outlinePath(outline),
+    Paint()
+      ..color = s.fillColor
+      ..isAntiAlias = true,
+  );
+}
+
+/// Closed path through the outline using quadratic curves between
+/// midpoints, which rounds off the polygon corners.
+Path _outlinePath(Float64List o) {
+  final path = Path();
+  final n = o.length ~/ 2;
+  if (n < 3) return path;
+  double x(int i) => o[(i % n) * 2];
+  double y(int i) => o[(i % n) * 2 + 1];
+  path.moveTo((x(n - 1) + x(0)) / 2, (y(n - 1) + y(0)) / 2);
+  for (var i = 0; i < n; i++) {
+    path.quadraticBezierTo(
+      x(i),
+      y(i),
+      (x(i) + x(i + 1)) / 2,
+      (y(i) + y(i + 1)) / 2,
+    );
   }
-  paint.style = PaintingStyle.stroke;
-  for (var i = 1; i < pts.length; i++) {
-    paint
-      ..strokeWidth = s.widthAt(i)
-      ..color = s.colorAt(i);
-    canvas.drawLine(pts[i - 1], pts[i], paint);
-  }
+  return path..close();
 }
 
 class _CommittedPainter extends CustomPainter {
@@ -450,8 +481,11 @@ class _LivePainter extends CustomPainter {
     final live = ink.live;
     final s = live.stroke;
     if (s != null) {
-      _paintStroke(canvas, s);
-      if (predict.value) _paintPrediction(canvas, s);
+      _paintStroke(
+        canvas,
+        s,
+        predicted: predict.value ? _predictedTip(s) : null,
+      );
     }
     final c = live.cursor;
     if (c != null) {
@@ -473,23 +507,18 @@ class _LivePainter extends CustomPainter {
   }
 
   /// Linear extrapolation from the velocity over the last few samples.
-  void _paintPrediction(Canvas canvas, _SpikeStroke s) {
+  Offset? _predictedTip(_SpikeStroke s) {
     final n = s.points.length;
-    if (n < 3) return;
+    if (n < 3) return null;
     final a = n - 3;
     final dtUs = (s.times[n - 1] - s.times[a]).inMicroseconds;
-    if (dtUs <= 0) return;
+    if (dtUs <= 0) return null;
     final velocity = (s.points[n - 1] - s.points[a]) / dtUs.toDouble();
     var ahead = velocity * _lookAhead.inMicroseconds.toDouble();
     if (ahead.distance > _maxPredictPx) {
       ahead = ahead / ahead.distance * _maxPredictPx;
     }
-    final paint = Paint()
-      ..color = s.colorAt(n - 1)
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = s.widthAt(n - 1);
-    canvas.drawLine(s.points[n - 1], s.points[n - 1] + ahead, paint);
+    return s.points[n - 1] + ahead;
   }
 
   @override
