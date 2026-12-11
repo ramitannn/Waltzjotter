@@ -1,5 +1,7 @@
 # Delegated ink trail: research and integration plan
 
+> **Outcome (2026-12-11): rejected.** Built as a native runner module (topmost DirectComposition target on the Flutter view HWND, time-based removal) and tested on the Acer Spin 3. The trail was laggy and visibly offset from the Flutter-drawn ink, and felt worse than prediction alone. All code was removed. Likely causes, if anyone revisits: a topmost DComp target on a blt-model swap-chain window is composed out of step with Flutter's present, and integer `ptPixelLocation` points plus fixed-time removal do not track Flutter's real frame timing. Do not retry without a way to sync removal to Flutter's presented frames.
+
 Researched 2026-12-11 after the release-build pen spike was still noticeably behind OneNote.
 
 ## What it is

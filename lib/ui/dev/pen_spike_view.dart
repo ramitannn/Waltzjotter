@@ -6,16 +6,13 @@ import 'package:flutter/foundation.dart' show kDebugMode, kProfileMode;
 import 'package:flutter/gestures.dart'
     show PointerCancelEvent, PointerHoverEvent, PointerUpEvent;
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
+import 'package:waltzjotter/ui/core/theme/app_theme.dart';
+import 'package:waltzjotter/ui/palette/tool_palette.dart';
 
-/// Step 0 spike: verifies what the Flutter Windows embedder reports for the
-/// pen on the target device, and gives a feel for ink latency.
-/// Throwaway code. Delete once the pen engine exists.
-///
-/// Latency measures already applied here (the real engine keeps them):
-/// - finished strokes are baked into one cached `ui.Picture`
-/// - only the live stroke repaints on pointer move
-/// - the stats panel is throttled so text layout never runs per event
-/// - optional prediction extends the live stroke ahead of the last point
+/// Test canvas: pen, pencil and eraser with adjustable thickness,
+/// prediction, and optional pen diagnostics.
+/// Replaced by the real canvas engine in step 2.
 class PenSpikeView extends StatefulWidget {
   const PenSpikeView({super.key});
 
@@ -28,22 +25,24 @@ class _PenSpikeViewState extends State<PenSpikeView> {
   final _stats = ValueNotifier<_PenStats>(const _PenStats());
   final _predict = ValueNotifier<bool>(true);
 
+  ToolSettings _settings = const ToolSettings();
+  bool _showStats = false;
+
+  // Erasing in progress (eraser tool or the pen's eraser end).
+  bool _erasing = false;
+
   static const _statsInterval = Duration(milliseconds: 100);
   Duration _lastStatsUpdate = Duration.zero;
-
-  // Pressure resolution estimate: smallest non-zero step between samples.
   final Set<double> _pressureValues = {};
   double _smallestStep = double.infinity;
   double _lastPressure = -1;
-
-  // Session summary: survives the mouse-emulation event Windows sends after
-  // the pen lifts, which would otherwise overwrite the live readings.
   final Set<String> _kindsDown = {};
   final Set<String> _kindsHover = {};
-  double _maxTilt = 0;
   int _buttonsSeen = 0;
   int _peakDownRate = 0;
   final List<Duration> _downStamps = [];
+
+  void _onSettings(ToolSettings s) => setState(() => _settings = s);
 
   @override
   void dispose() {
@@ -53,19 +52,52 @@ class _PenSpikeViewState extends State<PenSpikeView> {
     super.dispose();
   }
 
+  InkTool _toolFor(PointerEvent e) => e.kind == PointerDeviceKind.invertedStylus
+      ? InkTool.eraser
+      : _settings.tool;
+
+  double get _eraserRadius => _settings.thicknessOf(InkTool.eraser) / 2;
+
   void _onPointer(PointerEvent e) {
+    // Palm rejection, simplest form: touch never draws. Touch becomes
+    // pan and zoom in step 1.
+    if (e.kind == PointerDeviceKind.touch) return;
+
     final range = e.pressureMax - e.pressureMin;
-    final normalised = range > 0 ? (e.pressure - e.pressureMin) / range : 0.5;
+    final pressure = range > 0 ? (e.pressure - e.pressureMin) / range : 0.5;
+    final tool = _toolFor(e);
 
     if (e is PointerDownEvent) {
-      _ink.begin(e.localPosition, normalised, e.kind, e.timeStamp);
+      if (tool == InkTool.eraser) {
+        _erasing = true;
+        _ink.eraseAt(e.localPosition, _eraserRadius);
+      } else {
+        final w = InkWidths.forTool(tool, _settings.currentThickness);
+        _ink.begin(
+          _SpikeStroke(tool, _settings.color, w.min, w.max),
+          e.localPosition,
+          pressure,
+          e.timeStamp,
+        );
+      }
     } else if (e is PointerMoveEvent && e.down) {
-      _ink.extend(e.localPosition, normalised, e.timeStamp);
+      if (_erasing) {
+        _ink.eraseAt(e.localPosition, _eraserRadius);
+      } else {
+        _ink.extend(e.localPosition, pressure, e.timeStamp);
+      }
     } else if (e is PointerUpEvent || e is PointerCancelEvent) {
+      _erasing = false;
       _ink.commit();
     }
 
-    _collect(e, range);
+    // Eraser outline follows the pen while hovering or erasing.
+    final showCursor =
+        tool == InkTool.eraser &&
+        (e is PointerHoverEvent || (e.down && _erasing));
+    _ink.setCursor(showCursor ? e.localPosition : null, _eraserRadius);
+
+    if (_showStats) _collect(e, range);
   }
 
   void _collect(PointerEvent e, double range) {
@@ -77,28 +109,22 @@ class _PenSpikeViewState extends State<PenSpikeView> {
       }
       _lastPressure = e.pressure;
       _kindsDown.add(e.kind.name);
-      if (e.tilt > _maxTilt) _maxTilt = e.tilt;
       _downStamps.add(e.timeStamp);
       while (e.timeStamp - _downStamps.first > const Duration(seconds: 1)) {
         _downStamps.removeAt(0);
       }
-      if (_downStamps.length > _peakDownRate) {
-        _peakDownRate = _downStamps.length;
-      }
+      _peakDownRate = math.max(_peakDownRate, _downStamps.length);
     } else {
       _lastPressure = -1;
       if (e is PointerHoverEvent) _kindsHover.add(e.kind.name);
     }
     _buttonsSeen |= e.buttons;
 
-    // Throttle: rebuilding the panel per event costs text layout on the
-    // UI thread, which competes with ink.
     if (e.timeStamp - _lastStatsUpdate < _statsInterval &&
         e is! PointerUpEvent) {
       return;
     }
     _lastStatsUpdate = e.timeStamp;
-
     _stats.value = _PenStats(
       kind: e.kind.name,
       pressure: e.pressure,
@@ -108,23 +134,9 @@ class _PenSpikeViewState extends State<PenSpikeView> {
           : 0,
       kindsDown: _kindsDown.join(', '),
       kindsHover: _kindsHover.join(', '),
-      maxTiltDeg: _maxTilt * 180 / math.pi,
       buttonsSeen: _buttonsSeen,
       peakDownRate: _peakDownRate,
     );
-  }
-
-  void _clear() {
-    _ink.clear();
-    _pressureValues.clear();
-    _smallestStep = double.infinity;
-    _kindsDown.clear();
-    _kindsHover.clear();
-    _maxTilt = 0;
-    _buttonsSeen = 0;
-    _peakDownRate = 0;
-    _downStamps.clear();
-    _stats.value = const _PenStats();
   }
 
   @override
@@ -147,22 +159,18 @@ class _PenSpikeViewState extends State<PenSpikeView> {
                     child: CustomPaint(painter: _CommittedPainter(_ink)),
                   ),
                   RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _LivePainter(_ink.live, _predict),
-                    ),
+                    child: CustomPaint(painter: _LivePainter(_ink, _predict)),
                   ),
                 ],
               ),
             ),
           ),
           Positioned(
-            left: 16,
-            top: 16,
-            child: RepaintBoundary(
-              child: ValueListenableBuilder<_PenStats>(
-                valueListenable: _stats,
-                builder: (context, s, _) => _StatsPanel(stats: s),
-              ),
+            right: 20,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: ToolPalette(settings: _settings, onChanged: _onSettings),
             ),
           ),
           Positioned(
@@ -179,10 +187,27 @@ class _PenSpikeViewState extends State<PenSpikeView> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                FilledButton(onPressed: _clear, child: const Text('Clear')),
+                FilterChip(
+                  label: const Text('Stats'),
+                  selected: _showStats,
+                  onSelected: (v) => setState(() => _showStats = v),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(onPressed: _ink.clear, child: const Text('Clear')),
               ],
             ),
           ),
+          if (_showStats)
+            Positioned(
+              left: 16,
+              top: 16,
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<_PenStats>(
+                  valueListenable: _stats,
+                  builder: (context, s, _) => _StatsPanel(stats: s),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -197,7 +222,6 @@ class _PenStats {
     this.estimatedLevels = 0,
     this.kindsDown = '',
     this.kindsHover = '',
-    this.maxTiltDeg = 0,
     this.buttonsSeen = 0,
     this.peakDownRate = 0,
   });
@@ -208,7 +232,6 @@ class _PenStats {
   final int estimatedLevels;
   final String kindsDown;
   final String kindsHover;
-  final double maxTiltDeg;
   final int buttonsSeen;
   final int peakDownRate;
 }
@@ -235,7 +258,6 @@ class _StatsPanel extends StatelessWidget {
       'est. levels       ${s.estimatedLevels}',
       'kinds while down  ${s.kindsDown.isEmpty ? '-' : s.kindsDown}',
       'kinds hovering    ${s.kindsHover.isEmpty ? '-' : s.kindsHover}',
-      'max tilt (deg)    ${s.maxTiltDeg.toStringAsFixed(1)}',
       'buttons seen      0x${s.buttonsSeen.toRadixString(16)}',
       'peak events/s     ${s.peakDownRate}  (while down)',
     ];
@@ -257,55 +279,68 @@ class _StatsPanel extends StatelessWidget {
 }
 
 class _SpikeStroke {
-  _SpikeStroke(this.kind);
+  _SpikeStroke(this.tool, this.color, this.minWidth, this.maxWidth);
 
-  final PointerDeviceKind kind;
+  final InkTool tool;
+  final Color color;
+  final double minWidth;
+  final double maxWidth;
   final List<Offset> points = [];
   final List<double> pressures = [];
   final List<Duration> times = [];
+  Rect bounds = Rect.zero;
 
-  Color get color => switch (kind) {
-    PointerDeviceKind.stylus => const Color(0xFF1C1C1E),
-    PointerDeviceKind.invertedStylus => const Color(0xFFFF3B30),
-    PointerDeviceKind.touch => const Color(0xFF0A84FF),
-    _ => const Color(0xFF8E8E93),
-  };
+  void add(Offset p, double pressure, Duration t) {
+    bounds = points.isEmpty
+        ? Rect.fromCircle(center: p, radius: 0)
+        : bounds.expandToInclude(Rect.fromCircle(center: p, radius: 0));
+    points.add(p);
+    pressures.add(pressure);
+    times.add(t);
+  }
+
+  double widthAt(int i) => InkWidths.at(minWidth, maxWidth, pressures[i]);
+
+  Color colorAt(int i) => tool == InkTool.pencil
+      ? pencilShade(color, AppColors.canvas, pressures[i])
+      : color;
+
+  /// True if any sample lies within [radius] of [p], allowing for width.
+  bool hit(Offset p, double radius) {
+    final reach = radius + maxWidth / 2;
+    if (!bounds.inflate(reach).contains(p)) return false;
+    for (var i = 0; i < points.length; i++) {
+      if ((points[i] - p).distance <= radius + widthAt(i) / 2) return true;
+    }
+    return false;
+  }
 }
 
-/// The stroke being drawn. Its own notifier so only the live layer repaints.
-class _LiveStroke extends ChangeNotifier {
-  _SpikeStroke? stroke;
-
-  void changed() => notifyListeners();
-}
-
-/// Ink buffer. Finished strokes are baked into [committed] once, so the cost
-/// of a pointer move does not grow with the number of strokes on the page.
+/// Ink buffer: the live stroke repaints alone; finished strokes are baked
+/// into one cached picture so pointer cost does not grow with the page.
 class _SpikeInk extends ChangeNotifier {
-  final live = _LiveStroke();
+  final live = _LiveLayer();
+  final List<_SpikeStroke> strokes = [];
   ui.Picture? committed;
 
-  void begin(Offset p, double pressure, PointerDeviceKind kind, Duration t) {
+  void begin(_SpikeStroke s, Offset p, double pressure, Duration t) {
     commit();
-    live.stroke = _SpikeStroke(kind)
-      ..points.add(p)
-      ..pressures.add(pressure)
-      ..times.add(t);
+    s.add(p, pressure, t);
+    live.stroke = s;
     live.changed();
   }
 
   void extend(Offset p, double pressure, Duration t) {
     final s = live.stroke;
     if (s == null) return;
-    s.points.add(p);
-    s.pressures.add(pressure);
-    s.times.add(t);
+    s.add(p, pressure, t);
     live.changed();
   }
 
   void commit() {
     final s = live.stroke;
     if (s == null) return;
+    strokes.add(s);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     final previous = committed;
@@ -318,11 +353,36 @@ class _SpikeInk extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stroke eraser: removes whole strokes touched by the eraser circle.
+  void eraseAt(Offset p, double radius) {
+    final before = strokes.length;
+    strokes.removeWhere((s) => s.hit(p, radius));
+    if (strokes.length != before) _rebuild();
+  }
+
+  void setCursor(Offset? p, double radius) {
+    if (live.cursor == p && live.cursorRadius == radius) return;
+    live
+      ..cursor = p
+      ..cursorRadius = radius
+      ..changed();
+  }
+
   void clear() {
-    committed?.dispose();
-    committed = null;
+    strokes.clear();
     live.stroke = null;
     live.changed();
+    _rebuild();
+  }
+
+  void _rebuild() {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final s in strokes) {
+      _paintStroke(canvas, s);
+    }
+    committed?.dispose();
+    committed = recorder.endRecording();
     notifyListeners();
   }
 
@@ -334,23 +394,28 @@ class _SpikeInk extends ChangeNotifier {
   }
 }
 
-const double _maxWidth = 6;
+class _LiveLayer extends ChangeNotifier {
+  _SpikeStroke? stroke;
+  Offset? cursor;
+  double cursorRadius = 0;
 
-double _width(double pressure) => ui.lerpDouble(0.6, _maxWidth, pressure)!;
+  void changed() => notifyListeners();
+}
 
 void _paintStroke(Canvas canvas, _SpikeStroke s) {
   final pts = s.points;
   final paint = Paint()
-    ..color = s.color
     ..strokeCap = StrokeCap.round
     ..isAntiAlias = true;
   if (pts.length == 1) {
-    canvas.drawCircle(pts.first, _width(s.pressures.first) / 2, paint);
+    canvas.drawCircle(pts.first, s.widthAt(0) / 2, paint..color = s.colorAt(0));
     return;
   }
   paint.style = PaintingStyle.stroke;
   for (var i = 1; i < pts.length; i++) {
-    paint.strokeWidth = _width(s.pressures[i]);
+    paint
+      ..strokeWidth = s.widthAt(i)
+      ..color = s.colorAt(i);
     canvas.drawLine(pts[i - 1], pts[i], paint);
   }
 }
@@ -371,27 +436,43 @@ class _CommittedPainter extends CustomPainter {
 }
 
 class _LivePainter extends CustomPainter {
-  _LivePainter(this.live, this.predict)
-    : super(repaint: Listenable.merge([live, predict]));
+  _LivePainter(this.ink, this.predict)
+    : super(repaint: Listenable.merge([ink.live, predict]));
 
-  final _LiveStroke live;
+  final _SpikeInk ink;
   final ValueNotifier<bool> predict;
 
-  /// How far ahead to extrapolate. About one to two frames at 60 Hz.
   static const _lookAhead = Duration(milliseconds: 24);
   static const double _maxPredictPx = 24;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final live = ink.live;
     final s = live.stroke;
-    if (s == null) return;
-    _paintStroke(canvas, s);
-    if (predict.value) _paintPrediction(canvas, s);
+    if (s != null) {
+      _paintStroke(canvas, s);
+      if (predict.value) _paintPrediction(canvas, s);
+    }
+    final c = live.cursor;
+    if (c != null) {
+      canvas
+        ..drawCircle(
+          c,
+          live.cursorRadius,
+          Paint()..color = const Color(0x14000000),
+        )
+        ..drawCircle(
+          c,
+          live.cursorRadius,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1
+            ..color = const Color(0x66000000),
+        );
+    }
   }
 
   /// Linear extrapolation from the velocity over the last few samples.
-  /// Drawn only on the live layer, so it is replaced every frame and
-  /// discarded when the stroke commits.
   void _paintPrediction(Canvas canvas, _SpikeStroke s) {
     final n = s.points.length;
     if (n < 3) return;
@@ -404,14 +485,14 @@ class _LivePainter extends CustomPainter {
       ahead = ahead / ahead.distance * _maxPredictPx;
     }
     final paint = Paint()
-      ..color = s.color
+      ..color = s.colorAt(n - 1)
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke
-      ..strokeWidth = _width(s.pressures[n - 1]);
+      ..strokeWidth = s.widthAt(n - 1);
     canvas.drawLine(s.points[n - 1], s.points[n - 1] + ahead, paint);
   }
 
   @override
   bool shouldRepaint(_LivePainter old) =>
-      old.live != live || old.predict != predict;
+      old.ink != ink || old.predict != predict;
 }

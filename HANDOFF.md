@@ -4,9 +4,9 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 ## Where we are
 
-- **Current step:** 0b, delegated ink trail spike (researched, not started). See docs/delegated-ink-trail.md.
+- **Current step:** 0, 0b and 0c done. Next is step 1 (camera: pan and zoom).
 - **Last session:** 2026-12-11.
-- **State:** `flutter analyze` clean, `flutter test` passes (1 smoke test), Windows debug build succeeds. Git repo initialised, nothing committed yet.
+- **State:** `flutter analyze` clean, `flutter test` passes (7 tests), Windows debug build succeeds. Git: branch `main`, first commit 575112c.
 
 ## Project in one paragraph
 
@@ -21,6 +21,7 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Accept about 1024 pressure levels | Windows Ink normalises pressure to 0-1024 in `POINTER_PEN_INFO`. The pen's 4096 is a hardware spec that Windows Ink does not pass through. |
 | Folder layout: Flutter official hybrid (ui by feature, data by type, pure-Dart domain) | Shared document model fits better than per-feature nesting. Reddit was not reachable for research. |
 | Undo/redo as a command stack from day one | Retrofitting it later is painful. |
+| No delegated ink trail | Built and tested on the Spin 3 (step 0b): laggy and offset from the real ink. Removed. Latency work stays in Dart: cached committed strokes, live-only repaint, prediction. Research kept in docs/delegated-ink-trail.md. |
 | Flutter's built-in pen input; no `stylet` or FFI plugin | Spike: pressure (1024 levels), eraser end, hover and button all arrive through the standard `PointerEvent`. |
 | No tilt-based effects | Tilt and orientation are always 0. The AES 1.0 pen almost certainly has no tilt (it came with AES 2.0). Pencil and highlighter realism comes from pressure, speed and shaders. |
 | Palm rejection: ignore touch while a stylus or inverted stylus is hovering or down, plus about 500 ms after it leaves; touch is for pan and zoom only | Spike: palm contact drew strokes, and pen hover reports as `stylus`. |
@@ -54,22 +55,33 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Research delegated ink trail: see docs/delegated-ink-trail.md
 
 ### Step 0b: delegated ink trail spike (native, windows/runner)
-- [ ] `ink_trail.{h,cpp}`: DComp device, ink trail device, topmost target on the Flutter view HWND, visual with trail
-- [ ] Subclass view HWND: pen down starts trail, pen update adds coalesced points (`GetPointerPenInfoHistory`) with pressure radius, pen up clears
-- [ ] Time-based removal (about 40 ms) for the spike
-- [ ] Method channel toggle to compare trail on and off
+- [x] `windows/runner/ink_trail.{h,cpp}`: D3D11 + DComp device, ink trail device, topmost target on the Flutter view HWND, visual with trail
+- [x] Subclass view HWND: pen down starts trail, pen update adds coalesced points (`GetPointerPenInfoHistory`) with pressure radius, pen up stops; eraser end skipped
+- [x] Time-based removal (40 ms, 8 ms timer)
+- [x] Release build launches cleanly (Impeller OpenGLES backend)
+- [x] Tested on the Spin 3: trail was laggy and visibly offset from the real ink. Worse than without it.
+- [x] Decision: removed. Native code, CMake changes, channel and Dart service deleted; runner is back to the Flutter template.
 - [ ] Side-by-side with OneNote; record result below
-- [ ] Decide: adopt (Dart-driven removal and clip in step 2) or fall back to prediction only
+- [x] Decide: fall back to prediction only (user: app feels optimised without the trail)
 - [x] Palm on screen while writing: yes, it draws, so palm rejection is needed
 - [x] Decide: Flutter built-in input is enough
 - [x] Write results into "Spike results" below
 - [ ] Optional: confirm which `buttons` bit the barrel button sets (log stylus-only buttons)
 
+### Step 0c: usable tools (user prerequisite)
+- [x] Tool model `lib/ui/canvas/tools/ink_tool.dart`: pen, pencil, eraser; colour; thickness remembered per tool; shared width model (`InkWidths`) used by renderer and native trail
+- [x] Freeform-style floating palette `lib/ui/palette/tool_palette.dart`: tool nibs, 6 colours, thickness preview and slider; scales down on short windows
+- [x] Pen: pressure width 30-100% of thickness. Pencil: narrower, shade lightens with light pressure (opaque blend, no beading)
+- [x] Eraser: whole-stroke eraser with outline cursor; pen's eraser end always erases
+- [x] Touch never draws (simple palm rejection until step 1 adds touch pan/zoom)
+- [x] Unit tests for the tool model (7 tests total pass)
+- [x] User feedback: thickness feels okay; app feels optimised
+
 ### Step 1: scaffold and camera
 - [x] `flutter create --platforms=windows --empty`
 - [x] Folder structure, strict `analysis_options.yaml`, docs, CLAUDE.md
 - [x] `git init`
-- [ ] First commit (user to confirm)
+- [x] First commit (575112c, branch main)
 - [ ] Camera: `Matrix4` pan/zoom, screen-to-page coordinate conversion
 - [ ] Finger pan, pinch zoom, trackpad, mouse wheel zoom to cursor
 - [ ] Zoom indicator bottom-left
@@ -138,7 +150,7 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 | Tilt and orientation | Not reported (always 0); AES 1.0 limit |
 | Events/s while down | About 150 peak |
 | Palm touches | Draw strokes, so palm rejection is needed |
-| Visible lag | Debug: obvious. Release with prediction: better, still noticeably behind OneNote. Next: delegated ink trail spike. |
+| Visible lag | Debug: obvious. Release with prediction: better. Delegated ink trail made it worse (laggy, offset); removed. User now finds it optimised. |
 | Decision | Flutter's built-in input. No `stylet`, no FFI. |
 
 ## Gotchas
@@ -157,3 +169,5 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 
 - **2026-12-11:** Planned the app (React was considered, then switched to Flutter for Windows). Scaffolded the project, set up the folder structure, lints and docs, and built the pen spike. Ran the pen spike twice on the Spin 3: pressure, eraser end and hover work; no tilt; palms draw. Decided on Flutter's built-in input. Next: confirm lag, first commit, then step 1 camera.
 - **2026-12-11 (later):** Release build still lags OneNote. Researched the Windows 11 delegated ink trail (DirectComposition): workable via our own topmost DComp target on the Flutter view HWND. Next: native spike 0b.
+- **2026-12-11 (later):** Built the native delegated ink trail (0b) and usable tools (0c): pen, pencil, eraser, colours, per-tool thickness, Freeform-style palette. Next: test the trail on the Spin 3 against OneNote.
+- **2026-12-11 (later):** Ink trail tested on the Spin 3: laggy with a weird offset. Removed it completely. Kept tools and prediction; user is happy with thickness and speed. Next: step 1 camera.
