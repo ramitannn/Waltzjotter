@@ -1,0 +1,49 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/ui/canvas/ink_stroke.dart';
+import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
+
+/// Stroke count for profiling, set with
+/// `--dart-define=WJ_SYNTHETIC_STROKES=500`. Zero in normal builds.
+const int kSyntheticStrokes = int.fromEnvironment('WJ_SYNTHETIC_STROKES');
+
+/// Set `--dart-define=WJ_AUTO_CAMERA=true` to pan and zoom continuously,
+/// for memory and frame-time profiling without hands on the device.
+const bool kAutoCamera = bool.fromEnvironment('WJ_AUTO_CAMERA');
+
+/// Handwriting-like wavy strokes spread over [area], deterministic.
+List<InkStroke> syntheticStrokes(
+  int count, {
+  Size area = const Size(1400, 800),
+}) {
+  final rng = math.Random(42);
+  return [
+    for (var n = 0; n < count; n++)
+      _stroke(
+        rng,
+        Offset(rng.nextDouble() * area.width, rng.nextDouble() * area.height),
+      ),
+  ];
+}
+
+InkStroke _stroke(math.Random rng, Offset start) {
+  final s = InkStroke(
+    tool: InkTool.pen,
+    color: kInkColors[rng.nextInt(kInkColors.length)],
+    minWidth: 1.2,
+    maxWidth: 4,
+    unit: 1,
+  );
+  final length = 40 + rng.nextInt(80);
+  final phase = rng.nextDouble() * math.pi * 2;
+  for (var i = 0; i < length; i++) {
+    final t = i.toDouble();
+    s.add(
+      start + Offset(t * 1.5, math.sin(t * 0.35 + phase) * 9),
+      0.4 + 0.5 * math.sin(t * 0.1).abs(),
+      Duration(milliseconds: i * 7),
+    );
+  }
+  return s..seal();
+}
