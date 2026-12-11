@@ -69,6 +69,7 @@ PageContent everything() {
     ShapeObj(box: frame, kind: ShapeKind.arrow, strokeWidth: 0.25),
     ImageObj(box: frame, imageId: 'img-42'),
     wavy(rng, StrokeBrush.pen, 1),
+    for (final b in StrokeBrush.values) wavy(rng, b, 5),
   ]);
 }
 

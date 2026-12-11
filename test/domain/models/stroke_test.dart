@@ -102,6 +102,63 @@ void main() {
     });
   });
 
+  group('Stroke width shaping', () {
+    /// Height of the outline of a horizontal stroke: its drawn width.
+    double drawnWidth(StrokeBrush brush, double msPerSample, double p) {
+      final s = Stroke(
+        brush: brush,
+        color: 0,
+        minWidth: 2,
+        maxWidth: 10,
+        unit: 1,
+      );
+      for (var i = 0; i <= 40; i++) {
+        s.add(
+          i * 3,
+          0,
+          p,
+          Duration(microseconds: (i * msPerSample * 1000).round()),
+        );
+      }
+      s.seal();
+      final o = s.outline();
+      var top = 0.0;
+      var bottom = 0.0;
+      // Middle third only, away from the round caps.
+      for (var i = 0; i < o.length; i += 2) {
+        if (o[i] < 40 || o[i] > 80) continue;
+        top = o[i + 1] < top ? o[i + 1] : top;
+        bottom = o[i + 1] > bottom ? o[i + 1] : bottom;
+      }
+      return bottom - top;
+    }
+
+    test('fast strokes thin pencil and highlighter, not pen', () {
+      for (final b in [StrokeBrush.pencil, StrokeBrush.highlighter]) {
+        expect(
+          drawnWidth(b, 0.5, 0.8),
+          lessThan(drawnWidth(b, 10, 0.8) * 0.9),
+          reason: b.name,
+        );
+      }
+      expect(
+        drawnWidth(StrokeBrush.pen, 0.5, 0.8),
+        closeTo(drawnWidth(StrokeBrush.pen, 10, 0.8), 0.01),
+      );
+    });
+
+    test('highlighter ignores pressure', () {
+      expect(
+        drawnWidth(StrokeBrush.highlighter, 10, 0.1),
+        closeTo(drawnWidth(StrokeBrush.highlighter, 10, 1), 0.01),
+      );
+      expect(
+        drawnWidth(StrokeBrush.pen, 10, 0.1),
+        lessThan(drawnWidth(StrokeBrush.pen, 10, 1)),
+      );
+    });
+  });
+
   group('Stroke queries', () {
     test('hit allows for width and tests between samples', () {
       final s = line();

@@ -19,7 +19,6 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
-import 'package:waltzjotter/domain/models/stroke_brush.dart';
 import 'package:waltzjotter/ui/canvas/ink_buffer.dart';
 import 'package:waltzjotter/ui/canvas/input/pen_proximity.dart';
 import 'package:waltzjotter/ui/canvas/live_ink.dart';
@@ -29,6 +28,7 @@ import 'package:waltzjotter/ui/canvas/zoom_indicator.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 import 'package:waltzjotter/ui/dev/frame_stats.dart';
 import 'package:waltzjotter/ui/dev/synthetic_ink.dart';
+import 'package:waltzjotter/ui/palette/color_picker_panel.dart';
 import 'package:waltzjotter/ui/palette/tool_palette.dart';
 
 /// Infinite canvas page with pan, zoom, undo and redo.
@@ -49,6 +49,11 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   final _pen = PenProximity();
 
   ToolSettings _settings = const ToolSettings();
+
+  /// Palette dock side, and its offset while being dragged.
+  bool _paletteLeft = false;
+  Offset _paletteDrag = Offset.zero;
+  bool _pickerOpen = false;
 
   Size _viewport = Size.zero;
   double _pixelRatio = 1;
@@ -130,7 +135,32 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
 
   void _onSettings(ToolSettings s) {
     if (s.tool != InkTool.lasso) _ink.clearSelection();
-    setState(() => _settings = s);
+    setState(() {
+      _settings = s;
+      if (!s.tool.draws) _pickerOpen = false;
+    });
+  }
+
+  void _onPaletteDrag(Offset delta) {
+    _pickerOpen = false;
+    setState(() => _paletteDrag += delta);
+  }
+
+  /// Docks the palette to the side its centre was dropped nearer to.
+  void _onPaletteDragEnd() {
+    // The docked palette's centre is about 50 px in from its edge.
+    const inset = 50.0;
+    final x = _paletteLeft
+        ? inset + _paletteDrag.dx
+        : _viewport.width - inset + _paletteDrag.dx;
+    setState(() {
+      _paletteLeft = x < _viewport.width / 2;
+      _paletteDrag = Offset.zero;
+    });
+  }
+
+  void _closePicker() {
+    if (_pickerOpen) setState(() => _pickerOpen = false);
   }
 
   // Camera.
@@ -165,6 +195,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   // Pointer routing.
 
   void _onPointer(PointerEvent e) {
+    if (e is PointerDownEvent) _closePicker();
     switch (e.kind) {
       case PointerDeviceKind.stylus:
       case PointerDeviceKind.invertedStylus:
@@ -269,15 +300,16 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
             _moveStart = null;
             _ink.beginLasso(e.localPosition);
           }
-        case InkTool.pen:
-        case InkTool.pencil:
+        case InkTool.pen ||
+            InkTool.marker ||
+            InkTool.highlighter ||
+            InkTool.pencil ||
+            InkTool.crayon:
           final w = InkWidths.forTool(tool, _settings.thicknessOf(tool));
           _ink.begin(
             Stroke(
-              brush: tool == InkTool.pencil
-                  ? StrokeBrush.pencil
-                  : StrokeBrush.pen,
-              color: _settings.color.toARGB32(),
+              brush: tool.brush!,
+              color: _settings.colorOf(tool).toARGB32(),
               minWidth: w.min / cam.scale,
               maxWidth: w.max / cam.scale,
               unit: 1 / cam.scale,
@@ -311,8 +343,11 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
           } else if (ended) {
             _ink.endLasso(_toPage);
           }
-        case InkTool.pen:
-        case InkTool.pencil:
+        case InkTool.pen ||
+            InkTool.marker ||
+            InkTool.highlighter ||
+            InkTool.pencil ||
+            InkTool.crayon:
           if (e is PointerMoveEvent) {
             _ink.extend(page, pressure, e.timeStamp);
           } else if (ended) {
@@ -511,7 +546,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                       ),
                       RepaintBoundary(
                         child: CustomPaint(
-                          painter: _LivePainter(_ink, _camera),
+                          painter: _LivePainter(_ink, _camera, _pixelRatio),
                         ),
                       ),
                     ],
@@ -519,16 +554,45 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                 ),
               ),
               Positioned(
-                right: 20,
-                top: 0,
-                bottom: 0,
+                left: _paletteLeft ? 20 : null,
+                right: _paletteLeft ? null : 20,
+                // Below the top bar, so the two never overlap; the palette
+                // scales down to fit short windows.
+                top: 72,
+                bottom: 16,
                 child: Center(
-                  child: ToolPalette(
-                    settings: _settings,
-                    onChanged: _onSettings,
+                  child: Transform.translate(
+                    offset: _paletteDrag,
+                    child: ToolPalette(
+                      settings: _settings,
+                      onChanged: _onSettings,
+                      history: _ink.history,
+                      onUndo: _ink.undo,
+                      onRedo: _ink.redo,
+                      onPickColor: () =>
+                          setState(() => _pickerOpen = !_pickerOpen),
+                      onDragUpdate: _onPaletteDrag,
+                      onDragEnd: _onPaletteDragEnd,
+                      dockedLeft: _paletteLeft,
+                      pickerOpen: _pickerOpen,
+                    ),
                   ),
                 ),
               ),
+              if (_pickerOpen)
+                Positioned(
+                  left: _paletteLeft ? 110 : null,
+                  right: _paletteLeft ? null : 110,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: ColorPickerPanel(
+                      color: _settings.color,
+                      onChanged: (c) => _onSettings(_settings.withColor(c)),
+                      onClose: _closePicker,
+                    ),
+                  ),
+                ),
               Positioned(
                 right: 16,
                 top: 16,
@@ -598,38 +662,20 @@ class _TopBar extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(width: 4),
-        DecoratedBox(
-          decoration: const ShapeDecoration(
-            color: AppColors.chrome,
-            shape: StadiumBorder(
-              side: BorderSide(color: AppColors.chromeBorder),
-            ),
-          ),
-          child: ValueListenableBuilder(
-            valueListenable: ink.history,
-            builder: (context, h, _) => Row(
-              children: [
-                IconButton(
-                  tooltip: 'Undo (Ctrl+Z)',
-                  icon: const Icon(Icons.undo),
-                  onPressed: h.undo ? ink.undo : null,
-                ),
-                IconButton(
-                  tooltip: 'Redo (Ctrl+Y)',
-                  icon: const Icon(Icons.redo),
-                  onPressed: h.redo ? ink.redo : null,
-                ),
-              ],
-            ),
-          ),
-        ),
         const SizedBox(width: 8),
         FilledButton(onPressed: ink.clear, child: const Text('Clear')),
       ],
     );
   }
 }
+
+/// Page-to-device mapping for the full-window canvas layers, with page
+/// content shifted by [offset] page units (a selection being dragged).
+PageMap _screenMap(Camera cam, double dpr, Offset offset) => (
+  scale: dpr * cam.scale,
+  dx: dpr * (cam.x + cam.scale * offset.dx),
+  dy: dpr * (cam.y + cam.scale * offset.dy),
+);
 
 void _applyCamera(Canvas canvas, Camera cam) {
   canvas
@@ -656,11 +702,14 @@ class _CommittedPainter extends CustomPainter {
 }
 
 class _LivePainter extends CustomPainter {
-  _LivePainter(this.ink, this.camera)
+  _LivePainter(this.ink, this.camera, this.dpr)
     : super(repaint: Listenable.merge([ink.live, camera]));
 
   final InkBuffer ink;
   final ValueNotifier<Camera> camera;
+
+  /// Device pixels per logical pixel, for brush shader grain.
+  final double dpr;
 
   static const _lookAhead = Duration(milliseconds: 24);
   static const double _maxPredictPx = 24;
@@ -676,13 +725,18 @@ class _LivePainter extends CustomPainter {
     final cam = camera.value;
 
     final selected = live.selected;
-    if (selected.isNotEmpty) _paintSelection(canvas, cam, live);
+    if (selected.isNotEmpty) _paintSelection(canvas, cam, dpr, live);
 
     final s = live.stroke;
     if (s != null) {
       canvas.save();
       _applyCamera(canvas, cam);
-      paintStroke(canvas, s, tip: s.predictTip(_lookAhead, _maxPredictPx));
+      paintStroke(
+        canvas,
+        s,
+        _screenMap(cam, dpr, Offset.zero),
+        tip: s.predictTip(_lookAhead, _maxPredictPx),
+      );
       canvas.restore();
     }
 
@@ -714,14 +768,15 @@ class _LivePainter extends CustomPainter {
   }
 
   /// Selected strokes (offset while dragging) and a dashed frame round them.
-  void _paintSelection(Canvas canvas, Camera cam, LiveInk live) {
+  void _paintSelection(Canvas canvas, Camera cam, double dpr, LiveInk live) {
     final offset = live.selectionOffset;
     var bounds = live.selected.first.bounds;
     canvas.save();
     _applyCamera(canvas, cam);
     canvas.translate(offset.dx, offset.dy);
+    final map = _screenMap(cam, dpr, offset);
     for (final s in live.selected) {
-      paintStroke(canvas, s);
+      paintStroke(canvas, s, map);
       bounds = bounds.union(s.bounds);
     }
     canvas.restore();
@@ -758,5 +813,5 @@ class _LivePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LivePainter old) =>
-      old.ink != ink || old.camera != camera;
+      old.ink != ink || old.camera != camera || old.dpr != dpr;
 }

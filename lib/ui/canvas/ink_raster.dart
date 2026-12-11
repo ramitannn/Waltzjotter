@@ -54,8 +54,9 @@ class InkRaster {
 
     final recorder = ui.PictureRecorder();
     final canvas = _pageTransform(Canvas(recorder), camera, ratio, margin);
+    final map = _pageMap(camera, ratio, margin);
     for (final s in strokes) {
-      if (s.bounds.overlaps(area)) paintStroke(canvas, s);
+      if (s.bounds.overlaps(area)) paintStroke(canvas, s, map);
     }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(width, height);
@@ -104,6 +105,14 @@ class InkRaster {
     ..translate(camera.x, camera.y)
     ..scale(camera.scale);
 
+  /// Device pixels in the image for the same transform as
+  /// [_pageTransform], for brush shaders.
+  static PageMap _pageMap(Camera camera, double ratio, Offset margin) => (
+    scale: ratio * camera.scale,
+    dx: margin.dx + ratio * camera.x,
+    dy: margin.dy + ratio * camera.y,
+  );
+
   /// A new raster with [stroke] painted over this one. Cheap: no other
   /// stroke is redrawn. The caller disposes this raster.
   InkRaster withStroke(Stroke stroke) {
@@ -114,7 +123,11 @@ class InkRaster {
         Offset.zero,
         Paint()..filterQuality = FilterQuality.none,
       );
-    paintStroke(_pageTransform(canvas, camera, renderRatio, marginPx), stroke);
+    paintStroke(
+      _pageTransform(canvas, camera, renderRatio, marginPx),
+      stroke,
+      _pageMap(camera, renderRatio, marginPx),
+    );
     final picture = recorder.endRecording();
     final next = picture.toImageSync(image.width, image.height);
     picture.dispose();

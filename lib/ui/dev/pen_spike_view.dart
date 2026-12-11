@@ -28,6 +28,9 @@ class _PenSpikeViewState extends State<PenSpikeView> {
   final _predict = ValueNotifier<bool>(true);
 
   ToolSettings _settings = const ToolSettings();
+
+  /// The spike has no undo; the palette's buttons stay disabled.
+  final _noHistory = ValueNotifier((undo: false, redo: false));
   bool _showStats = false;
 
   // Erasing in progress (eraser tool or the pen's eraser end).
@@ -172,7 +175,16 @@ class _PenSpikeViewState extends State<PenSpikeView> {
             top: 0,
             bottom: 0,
             child: Center(
-              child: ToolPalette(settings: _settings, onChanged: _onSettings),
+              child: ToolPalette(
+                settings: _settings,
+                onChanged: _onSettings,
+                history: _noHistory,
+                onUndo: () {},
+                onRedo: () {},
+                onPickColor: () {},
+                onDragUpdate: (_) {},
+                onDragEnd: () {},
+              ),
             ),
           ),
           Positioned(

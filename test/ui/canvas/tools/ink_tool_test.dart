@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/domain/models/stroke_brush.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 
 void main() {
@@ -18,11 +19,41 @@ void main() {
       expect(e.currentThickness, kThicknessRange[InkTool.eraser]!.min);
     });
 
-    test('switching tool keeps the colour', () {
+    test('each drawing tool keeps its own colour', () {
       final s = const ToolSettings()
           .withColor(kInkColors[2])
-          .withTool(InkTool.pencil);
-      expect(s.color, kInkColors[2]);
+          .withTool(InkTool.pencil)
+          .withColor(kInkColors[1]);
+      expect(s.colorOf(InkTool.pen), kInkColors[2]);
+      expect(s.color, kInkColors[1]);
+      expect(s.colorOf(InkTool.marker), ToolSettings.defaultColor);
+    });
+
+    test('highlighter starts yellow', () {
+      expect(
+        const ToolSettings().colorOf(InkTool.highlighter),
+        kHighlighterYellow,
+      );
+    });
+
+    test('colour changes are ignored for tools that do not draw', () {
+      final s = const ToolSettings().withTool(InkTool.eraser);
+      expect(s.withColor(kInkColors[3]).colors, s.colors);
+    });
+
+    test('drawing tools map to a brush; eraser and lasso do not', () {
+      for (final t in InkTool.values) {
+        expect(t.draws, t != InkTool.eraser && t != InkTool.lasso);
+      }
+      expect(InkTool.crayon.brush, StrokeBrush.crayon);
+    });
+
+    test('every tool has a thickness range and a width model', () {
+      for (final t in InkTool.values) {
+        final range = kThicknessRange[t]!;
+        final w = InkWidths.forTool(t, range.max);
+        expect(w.min, lessThanOrEqualTo(w.max));
+      }
     });
   });
 

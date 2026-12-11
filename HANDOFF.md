@@ -4,9 +4,9 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 ## Where we are
 
-- **Current step:** step 3 done and committed (document model, domain commands, page codec). User check on the Spin 3 passed. Next: step 4 (palette and brushes).
+- **Current step:** step 4 built (palette, five brushes, grain shader, colour picker), not committed. Next: user check on the Spin 3, commit, then step 4b (ruler).
 - **Last session:** 2026-12-11.
-- **State:** `flutter analyze` clean, `flutter test` passes (95 tests). Windows profile build succeeds (release exe was locked by a running instance). Working tree clean.
+- **State:** `flutter analyze` clean, `flutter test` passes (104 tests). Windows release build succeeds. Step 4 uncommitted.
 - **Git:** branch `main`, local only (no remote). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, then step 2 (pen engine, partial eraser, barrel button, lasso), then step 3 (document model, commands, page codec) as the latest commit.
 - **What runs today:** `lib/ui/canvas/canvas_view.dart` is the home screen: a single unsaved page with pen, pencil, stroke and partial eraser, six colours, per-tool thickness, pressure curve (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (buttons top-right, Ctrl+Z / Ctrl+Y). No saving yet. The old pen spike (`lib/ui/dev/`) is unreachable and kept only for diagnostics.
 
@@ -36,6 +36,9 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Page blob: versioned binary, strokes as raw f32 samples (16 bytes each, time channel kept), other objects as JSON | Raw floats are exact and decode with one copy. About 1.2 MB for a dense 500-stroke page; fine for a SQLite blob. If pages grow large, v2 can delta-encode and quantise samples (roughly 3-4x smaller). Format is free to change until step 5 starts saving. |
 | No object ids yet | Undo and selection use object identity. Add ids when something needs stable references (sync, links, thumbnails per object). |
 | `translate` mutates in place; restyle and transform swap in copies | Drags stay cheap and selections keep their objects. Copies make undo exact with no float drift. Copies must never share sample buffers with the original. |
+| Brush shaders take a page-to-device map (`PageMap`) so grain is fixed to the page; grain size follows the stroke's `unit` (zoom when drawn) | Grain never swims during pan or after a raster retake, and looks the same size as when written. |
+| Highlighter multiply only applies once committed | The live layer is its own transparent layer, so a highlighter in progress shows as a plain tint and darkens nothing until it lands in the raster. Fix later only if it bothers the user (would need drawing the live highlighter into the committed layer). |
+| Shaders load before `runApp`; painting falls back to flat fills if one is missing | Widget tests never load shaders, and a driver that cannot compile one still gets usable ink. |
 | Material comes from `package:material_ui` | Flutter 3.50 split Material into its own package. Do not import `package:flutter/material.dart`. |
 
 ## Conventions
@@ -135,10 +138,16 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Undo/redo keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) and top-bar buttons
 
 ### Step 4: palette and brushes
-- [ ] Floating draggable palette (right side): pen, marker, highlighter, pencil, crayon, eraser, lasso, ruler
-- [ ] Width slider, colour swatches, colour picker, undo/redo buttons
-- [ ] Fragment shaders in `assets/shaders/`: pencil grain, crayon texture, marker bleed, highlighter multiply
-- [ ] Speed and pressure shape pencil and highlighter strokes (no tilt on this pen)
+- [x] Floating palette with a grip: drag it and it docks to the nearer side (tools flip to point at the canvas). Pen, marker, highlighter, pencil, crayon, eraser, lasso. Sits below the top bar and scales down on short windows
+- [x] Width slider, colour swatches, own HSV colour picker (no package; user's choice), undo/redo moved into the palette. Colour and thickness remembered per tool; highlighter defaults to yellow
+- [x] Brush looks: one grain shader `assets/shaders/brush_grain.frag` for pencil (fine graphite) and crayon (waxy skips), fixed to the page. Marker bleed is a blurred halo pass, highlighter is `BlendMode.multiply`; neither needs a shader
+- [x] Speed thins pencil and highlighter; highlighter ignores pressure (chisel tip). Pressure still drives pen, marker, pencil and crayon width
+- [x] Dev brush sheet (`WJ_BRUSH_SHEET`) renders every brush to a PNG for checking looks off-device
+- [ ] User check on the Spin 3
+- [ ] Commit step 4
+
+### Step 4b: ruler (split out of step 4 at the user's request)
+- [ ] Draggable, rotatable ruler on the canvas; strokes near its edge snap straight
 
 ### Step 5: storage and library
 - [ ] Drift schema: notebooks, sections, pages, page content blob
@@ -196,6 +205,8 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - The plan file lives outside the repo at `C:\Users\ralph\.claude\plans\hello-let-us-plan-serene-shamir.md`. This handoff is the in-repo source of truth.
 - Run `dart format lib test` before analysing; the lints require trailing commas.
 - `flutter build windows` can fail with `C1083: Cannot open source file ... cpp_client_wrapper\core_implementations.cc` after `windows/flutter/ephemeral` is regenerated (e.g. by `flutter test` or a pub get). The first build copies the wrapper sources too late; run the build again and it succeeds. Our CMake is the stock template, so this is a Flutter tooling race, not our config. `LNK1104` on `waltzjotter.exe` means an instance is still running; build `--profile` instead (separate output folder) if you need to keep it open.
+- Checking brush looks without the device: `flutter build windows --profile --dart-define=WJ_BRUSH_SHEET=true`, run the exe (it exits by itself), then open `%TEMP%\waltzjotter_brushes.png`.
+- Release builds crashing with `0xc0000005` in `flutter_windows.dll` (Event Viewer, Application log, ID 1000): symbolise the fault offset with `flutter_windows.dll.pdb` from `<flutter>/bin/cache/artifacts/engine/windows-x64-release/` via dbghelp. One cause so far: two OverlayPortal owners (Tooltip, Slider value indicator) merging into one semantics node, which orphans an overlay node in traversal order and crashes the engine's accessibility bridge (`CreateRemoveReparentedNodesUpdate`) on a later click. Only shows when Windows accessibility is active, so not in every run. A tooltip on a widget with no tap action, or a Slider, needs `Semantics(container: true)`; `test/ui/semantics_tree_test.dart` checks for orphans. A debug-run log line `Failed to update ui::AXTree ... will not be in the tree` is the early warning.
 - Profiling without hands on the device: `flutter build windows --profile --dart-define=WJ_SYNTHETIC_STROKES=500 --dart-define=WJ_AUTO_CAMERA=true` loads 500 strokes and pans/zooms for 20 s, then stops. Read memory with `Get-Process waltzjotter` (PrivateMemorySize64). Task Manager's figure includes GPU driver pools.
 
 ## Session log
@@ -212,3 +223,5 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - **2026-12-11 (later):** User approved step 1 feel; committed `2a9cf03`. Step 2: frame-time logging for profiling runs (`%TEMP%\waltzjotter_frames.txt`), auto camera on a vsync ticker (Windows timers tick at about 15.6 ms, which halved the frame rate). Packed `Float32List` stroke storage with lazy outline cache, raster retakes culled to the view and batched once per frame, vector page picture removed, pressure curve presets, partial eraser with exact rim cuts and single-step undo. 5,000 strokes: 18 of 1,115 frames over budget (was 24), memory after motion about 330 MB (was 390). Tiles and incremental outline deferred on measurements. 47 tests pass. Next: Spin 3 test, commit, step 3.
 - **2026-12-11 (later):** User: step 2 feels okay. Added the pen barrel button (setting: erase / pan / lasso; detected as any non-contact stylus bit) and a lasso tool (select, move, delete, all undoable). A widget test caught a real bug: a non-positioned `SizedBox.shrink` in the root Stack collapsed the whole canvas to 0x0; Stack children there must stay `Positioned`. 60 tests pass, release build OK. Next: Spin 3 test of barrel and lasso, commit, step 3.
 - **2026-12-11 (later):** Step 3. Pure-Dart document model (`PageContent`, sealed `CanvasObject` with Stroke and boxed text, sticky, shape and image objects), domain commands (`EditPage` with insert/remove/replace ops, `MoveObjects`), and `PageCodec` (binary strokes, JSON for other objects, versioned, aligned, truncation-safe). `InkBuffer` rewired onto the model; `InkStroke` removed, painting moved to `ui/canvas/painting/stroke_painting.dart`. 95 tests pass, profile build OK. User check passed; committed. Next: step 4.
+- **2026-12-11 (later):** Step 4. User chose: own colour picker, ruler split into step 4b, palette that docks left or right. Added marker, highlighter and crayon (brush codes 3-5), per-tool colour, speed thinning for pencil and highlighter, one grain shader for pencil and crayon (page-fixed via `PageMap`), marker bleed halo, highlighter multiply. Palette gained a grip, docking, undo/redo and a custom colour button; it now sits below the top bar after a widget test caught them overlapping. Brush looks tuned from the `WJ_BRUSH_SHEET` render (first pass was too blotchy). 104 tests pass, release build OK. Next: Spin 3 check, commit, step 4b ruler.
+- **2026-12-12:** User: the step 4 release build quit on clicks. Native crash in the engine's Windows accessibility bridge: the new palette grip's tooltip and the thickness slider merged into one semantics node and orphaned the slider's overlay node. Fixed with `Semantics(container: true)` on both, added an orphan check test, confirmed by replaying the crashing clicks on the release exe. 106 tests pass. User check passed; committed. Next: step 4b ruler.

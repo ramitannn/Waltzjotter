@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/app/waltzjotter_app.dart';
 
 void main() {
@@ -63,6 +64,76 @@ void main() {
     await tester.pump();
     await lassoAroundLine(tester);
     expect(find.text('Delete'), findsNothing); // nothing left to select
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('palette docks to the side it is dragged to', (tester) async {
+    await tester.pumpWidget(const WaltzjotterApp());
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    double penX() => tester.getCenter(find.byTooltip('Pen')).dx;
+    expect(penX(), greaterThan(width / 2));
+
+    await tester.drag(
+      find.byTooltip('Drag to move the palette'),
+      Offset(-width * 0.8, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(penX(), lessThan(width / 2));
+
+    await tester.drag(
+      find.byTooltip('Drag to move the palette'),
+      Offset(width * 0.3, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(penX(), lessThan(width / 2)); // not far enough to switch
+  });
+
+  testWidgets('custom colour opens the picker; drawing closes it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const WaltzjotterApp());
+    await tester.tap(find.byTooltip('Custom colour'));
+    await tester.pump();
+    expect(find.text('Done'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pump();
+    expect(find.text('Done'), findsNothing);
+
+    await tester.tap(find.byTooltip('Custom colour'));
+    await tester.pump();
+    await drawLine(tester);
+    expect(find.text('Done'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('undo and redo live on the palette', (tester) async {
+    await tester.pumpWidget(const WaltzjotterApp());
+    final undo = find.byTooltip('Undo (Ctrl+Z)');
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.undo),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    await drawLine(tester);
+    await tester.tap(undo);
+    await tester.pump();
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.redo),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
     await tester.pump(const Duration(milliseconds: 200));
   });
 }

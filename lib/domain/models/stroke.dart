@@ -91,7 +91,47 @@ final class Stroke extends CanvasObject {
   /// Milliseconds since the first sample.
   double timeMs(int i) => _data[i * stride + 3];
 
-  double widthAt(int i) => widthBetween(minWidth, maxWidth, pressure(i));
+  /// Width at sample [i] before speed thinning: an upper bound, used for
+  /// hit testing.
+  double widthAt(int i) => widthBetween(minWidth, maxWidth, _basePressure(i));
+
+  double _basePressure(int i) => brush.ignoresPressure ? 1 : pressure(i);
+
+  /// Screen pixels per millisecond at which speed thinning is strongest.
+  static const double _fastPxPerMs = 3;
+
+  /// How much a fast stroke thins, as a share of its width pressure.
+  double get _speedThinning => switch (brush) {
+    StrokeBrush.pencil => 0.3,
+    StrokeBrush.highlighter => 0.45,
+    _ => 0,
+  };
+
+  /// Pressure that sets the outline width at each sample: the pen
+  /// pressure (or full, for a chisel tip), thinned by smoothed speed for
+  /// brushes that skim when moved fast.
+  List<double> _widthPressures() {
+    final out = List<double>.generate(_length, _basePressure);
+    final k = _speedThinning;
+    if (k == 0 || _length < 2) return out;
+    var speed = 0.0;
+    for (var i = 1; i < _length; i++) {
+      final dt = timeMs(i) - timeMs(i - 1);
+      if (dt > 0) {
+        final dx = x(i) - x(i - 1);
+        final dy = y(i) - y(i - 1);
+        final px = math.sqrt(dx * dx + dy * dy) / unit / dt;
+        // Eased so one jittery sample does not pinch the stroke; starts
+        // at the first segment's speed so fast strokes do not begin fat.
+        speed = i == 1 ? px : speed + (px - speed) * 0.35;
+      }
+      final thin = 1 - k * (speed / _fastPxPerMs).clamp(0.0, 1.0);
+      out[i] *= thin;
+      // The first sample has no speed of its own; match the first segment.
+      if (i == 1) out[0] *= thin;
+    }
+    return out;
+  }
 
   /// The packed samples (see [stride]). A view; do not modify.
   Float32List get samples =>
@@ -262,10 +302,10 @@ final class Stroke extends CanvasObject {
   }
 
   Float32List _computeOutline(({double x, double y})? tip) {
+    final p = _widthPressures();
     final input = <InkSample>[
-      for (var i = 0; i < _length; i++)
-        (x: x(i), y: y(i), pressure: pressure(i)),
-      if (tip != null) (x: tip.x, y: tip.y, pressure: pressure(_length - 1)),
+      for (var i = 0; i < _length; i++) (x: x(i), y: y(i), pressure: p[i]),
+      if (tip != null) (x: tip.x, y: tip.y, pressure: p[_length - 1]),
     ];
     return Float32List.fromList(
       strokeOutline(
