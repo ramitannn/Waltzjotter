@@ -18,10 +18,12 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
+import 'package:waltzjotter/domain/models/stroke_brush.dart';
 import 'package:waltzjotter/ui/canvas/ink_buffer.dart';
-import 'package:waltzjotter/ui/canvas/ink_stroke.dart';
 import 'package:waltzjotter/ui/canvas/input/pen_proximity.dart';
 import 'package:waltzjotter/ui/canvas/live_ink.dart';
+import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 import 'package:waltzjotter/ui/canvas/zoom_indicator.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
@@ -271,9 +273,11 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
         case InkTool.pencil:
           final w = InkWidths.forTool(tool, _settings.thicknessOf(tool));
           _ink.begin(
-            InkStroke(
-              tool: tool,
-              color: _settings.color,
+            Stroke(
+              brush: tool == InkTool.pencil
+                  ? StrokeBrush.pencil
+                  : StrokeBrush.pen,
+              color: _settings.color.toARGB32(),
               minWidth: w.min / cam.scale,
               maxWidth: w.max / cam.scale,
               unit: 1 / cam.scale,
@@ -678,7 +682,7 @@ class _LivePainter extends CustomPainter {
     if (s != null) {
       canvas.save();
       _applyCamera(canvas, cam);
-      s.paint(canvas, predicted: s.predictTip(_lookAhead, _maxPredictPx));
+      paintStroke(canvas, s, tip: s.predictTip(_lookAhead, _maxPredictPx));
       canvas.restore();
     }
 
@@ -712,13 +716,13 @@ class _LivePainter extends CustomPainter {
   /// Selected strokes (offset while dragging) and a dashed frame round them.
   void _paintSelection(Canvas canvas, Camera cam, LiveInk live) {
     final offset = live.selectionOffset;
-    var bounds = live.selected.first.inkBounds;
+    var bounds = live.selected.first.bounds;
     canvas.save();
     _applyCamera(canvas, cam);
     canvas.translate(offset.dx, offset.dy);
     for (final s in live.selected) {
-      s.paint(canvas);
-      bounds = bounds.expandToInclude(s.inkBounds);
+      paintStroke(canvas, s);
+      bounds = bounds.union(s.bounds);
     }
     canvas.restore();
 

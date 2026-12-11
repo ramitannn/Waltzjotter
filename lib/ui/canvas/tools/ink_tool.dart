@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
 
 /// Tools on the palette.
 enum InkTool {
@@ -134,7 +135,7 @@ abstract final class InkWidths {
       };
 
   static double at(double min, double max, double pressure) =>
-      min + (max - min) * pressure.clamp(0.0, 1.0);
+      Stroke.widthBetween(min, max, pressure);
 }
 
 /// Pencil shade: light pressure lays down less graphite.

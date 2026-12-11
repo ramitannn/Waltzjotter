@@ -4,10 +4,10 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 ## Where we are
 
-- **Current step:** step 2 done except tiles (deferred), plus pen barrel button and lasso. Barrel button confirmed on the Spin 3. Step 2 committed. Next: step 3 (document model), binary stroke serialisation.
+- **Current step:** step 3 done and committed (document model, domain commands, page codec). User check on the Spin 3 passed. Next: step 4 (palette and brushes).
 - **Last session:** 2026-12-11.
-- **State:** `flutter analyze` clean, `flutter test` passes (60 tests). Windows release build succeeds. Working tree clean.
-- **Git:** branch `main`, local only (no remote). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, then step 2 (pen engine, partial eraser, barrel button, lasso) as the latest commit.
+- **State:** `flutter analyze` clean, `flutter test` passes (95 tests). Windows profile build succeeds (release exe was locked by a running instance). Working tree clean.
+- **Git:** branch `main`, local only (no remote). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, then step 2 (pen engine, partial eraser, barrel button, lasso), then step 3 (document model, commands, page codec) as the latest commit.
 - **What runs today:** `lib/ui/canvas/canvas_view.dart` is the home screen: a single unsaved page with pen, pencil, stroke and partial eraser, six colours, per-tool thickness, pressure curve (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (buttons top-right, Ctrl+Z / Ctrl+Y). No saving yet. The old pen spike (`lib/ui/dev/`) is unreachable and kept only for diagnostics.
 
 ## Project in one paragraph
@@ -33,6 +33,9 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Tiles deferred; keep the single `InkRaster` | Measured on 5,000 strokes: steady state well inside budget (p90 4.1 ms); only 1.6% of frames slow, all retakes during continuous 60%-350% zoom swings. Tiles that survive zoom need multi-resolution levels (map-style), a large change for that margin. Revisit if real pages hitch. |
 | Partial eraser cuts at the centre line widened by the stroke's average half width | Cut ends land on the eraser rim; a round cap then fills to the rim. Pieces keep the parent's pencil shade. |
 | Mouse wheel zooms to the cursor; middle-drag pans | Plan called for wheel zoom. Trackpad two-finger scroll still pans. |
+| Page blob: versioned binary, strokes as raw f32 samples (16 bytes each, time channel kept), other objects as JSON | Raw floats are exact and decode with one copy. About 1.2 MB for a dense 500-stroke page; fine for a SQLite blob. If pages grow large, v2 can delta-encode and quantise samples (roughly 3-4x smaller). Format is free to change until step 5 starts saving. |
+| No object ids yet | Undo and selection use object identity. Add ids when something needs stable references (sync, links, thumbnails per object). |
+| `translate` mutates in place; restyle and transform swap in copies | Drags stay cheap and selections keep their objects. Copies make undo exact with no float drift. Copies must never share sample buffers with the original. |
 | Material comes from `package:material_ui` | Flutter 3.50 split Material into its own package. Do not import `package:flutter/material.dart`. |
 
 ## Conventions
@@ -122,11 +125,13 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Commit step 2
 
 ### Step 3: document model and undo
-- [ ] `domain/models`: Page, CanvasObject (Stroke, TextBlock, StickyNote, ShapeObj, ImageObj)
+- [x] `domain/models`: `PageContent` (renamed from Page: clashes with Flutter's `Page`), sealed `CanvasObject` (Stroke, TextBlock, StickyNote, ShapeObj, ImageObj); `Bounds`, `Box`, `Similarity` in `domain/geometry`. `InkStroke` replaced by the domain `Stroke`
 - [x] Command stack (`domain/commands/command_stack.dart`), pulled into step 1 at the user's request
 - [x] Stroke add, erase gesture and clear as undoable commands (in `ui/canvas/ink_buffer.dart` until the domain model exists)
-- [ ] Move commands onto the domain model: add, delete, move, transform, style change
-- [ ] Binary/JSON serialisation with round-trip tests
+- [x] Move commands onto the domain model: `EditPage` (add, remove, clear, replace for style change, transform) and `MoveObjects`. `InkBuffer` now edits a `PageContent` only through them
+- [x] Binary/JSON serialisation with round-trip tests: `data/services/page_codec.dart`, format v1 (see Decisions)
+- [x] User check on the Spin 3: feels good
+- [x] Commit step 3
 - [x] Undo/redo keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) and top-bar buttons
 
 ### Step 4: palette and brushes
@@ -206,3 +211,4 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - **2026-12-11 (later):** User saw 309 MB in Task Manager. Added profiling flags (`WJ_SYNTHETIC_STROKES`, `WJ_AUTO_CAMERA`) and measured: no leak, but driver-pooled raster buffers held about 180 MB after motion. Cut the margin to 25% and made motion retakes half resolution; memory after motion dropped from 388 to 277 MB private. Next: Spin 3 retest (smoothness and memory), commit, step 2.
 - **2026-12-11 (later):** User approved step 1 feel; committed `2a9cf03`. Step 2: frame-time logging for profiling runs (`%TEMP%\waltzjotter_frames.txt`), auto camera on a vsync ticker (Windows timers tick at about 15.6 ms, which halved the frame rate). Packed `Float32List` stroke storage with lazy outline cache, raster retakes culled to the view and batched once per frame, vector page picture removed, pressure curve presets, partial eraser with exact rim cuts and single-step undo. 5,000 strokes: 18 of 1,115 frames over budget (was 24), memory after motion about 330 MB (was 390). Tiles and incremental outline deferred on measurements. 47 tests pass. Next: Spin 3 test, commit, step 3.
 - **2026-12-11 (later):** User: step 2 feels okay. Added the pen barrel button (setting: erase / pan / lasso; detected as any non-contact stylus bit) and a lasso tool (select, move, delete, all undoable). A widget test caught a real bug: a non-positioned `SizedBox.shrink` in the root Stack collapsed the whole canvas to 0x0; Stack children there must stay `Positioned`. 60 tests pass, release build OK. Next: Spin 3 test of barrel and lasso, commit, step 3.
+- **2026-12-11 (later):** Step 3. Pure-Dart document model (`PageContent`, sealed `CanvasObject` with Stroke and boxed text, sticky, shape and image objects), domain commands (`EditPage` with insert/remove/replace ops, `MoveObjects`), and `PageCodec` (binary strokes, JSON for other objects, versioned, aligned, truncation-safe). `InkBuffer` rewired onto the model; `InkStroke` removed, painting moved to `ui/canvas/painting/stroke_painting.dart`. 95 tests pass, profile build OK. User check passed; committed. Next: step 4.

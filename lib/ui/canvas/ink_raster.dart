@@ -1,8 +1,10 @@
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/domain/geometry/bounds.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
-import 'package:waltzjotter/ui/canvas/ink_stroke.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
+import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 
 /// Committed ink rasterised at one camera, with a margin around the
 /// viewport so panning has pixels to reveal.
@@ -25,7 +27,7 @@ class InkRaster {
   /// through [camera]. Only strokes overlapping the raster are drawn.
   /// [resolution] below 1 renders fewer pixels, for use while moving.
   factory InkRaster.take(
-    List<InkStroke> strokes,
+    Iterable<Stroke> strokes,
     Camera camera,
     Size viewport,
     double devicePixelRatio, {
@@ -43,7 +45,7 @@ class InkRaster {
     // The raster's area in page coordinates, for culling.
     final mx = margin.dx / ratio;
     final my = margin.dy / ratio;
-    final area = Rect.fromLTRB(
+    final area = Bounds(
       (-mx - camera.x) / camera.scale,
       (-my - camera.y) / camera.scale,
       (viewport.width + mx - camera.x) / camera.scale,
@@ -53,7 +55,7 @@ class InkRaster {
     final recorder = ui.PictureRecorder();
     final canvas = _pageTransform(Canvas(recorder), camera, ratio, margin);
     for (final s in strokes) {
-      if (s.inkBounds.overlaps(area)) s.paint(canvas);
+      if (s.bounds.overlaps(area)) paintStroke(canvas, s);
     }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(width, height);
@@ -104,7 +106,7 @@ class InkRaster {
 
   /// A new raster with [stroke] painted over this one. Cheap: no other
   /// stroke is redrawn. The caller disposes this raster.
-  InkRaster withStroke(InkStroke stroke) {
+  InkRaster withStroke(Stroke stroke) {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)
       ..drawImage(
@@ -112,7 +114,7 @@ class InkRaster {
         Offset.zero,
         Paint()..filterQuality = FilterQuality.none,
       );
-    stroke.paint(_pageTransform(canvas, camera, renderRatio, marginPx));
+    paintStroke(_pageTransform(canvas, camera, renderRatio, marginPx), stroke);
     final picture = recorder.endRecording();
     final next = picture.toImageSync(image.width, image.height);
     picture.dispose();

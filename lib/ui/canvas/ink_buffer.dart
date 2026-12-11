@@ -1,32 +1,38 @@
-import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/domain/commands/command.dart';
 import 'package:waltzjotter/domain/commands/command_stack.dart';
+import 'package:waltzjotter/domain/commands/edit_page.dart';
+import 'package:waltzjotter/domain/commands/move_objects.dart';
+import 'package:waltzjotter/domain/commands/page_op.dart';
+import 'package:waltzjotter/domain/geometry/bounds.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
 import 'package:waltzjotter/domain/geometry/erase_circle.dart';
 import 'package:waltzjotter/domain/geometry/lasso.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
+import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/ui/canvas/ink_raster.dart';
-import 'package:waltzjotter/ui/canvas/ink_stroke.dart';
 import 'package:waltzjotter/ui/canvas/live_ink.dart';
+import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 
-/// The page's ink in page coordinates, its undo history, and the cached
-/// raster the painters draw.
+/// View model for one page's ink: the [page] content, its undo history,
+/// and the cached raster the painters draw.
 ///
 /// - [live] repaints alone while writing.
 /// - Committed strokes are rasterised into [raster] for the current view
 ///   (culled to it). Painters draw the raster, so frame cost does not grow
 ///   with the page. A new stroke is painted onto the raster; anything else
 ///   schedules one retake for the next frame.
-///
-/// Replaced by the domain page model and repositories in steps 3 and 5.
+/// - Every edit to [page] goes through a domain command, so undo is exact.
 class InkBuffer extends ChangeNotifier {
   final live = LiveInk();
   final _history = CommandStack();
-  final List<InkStroke> _strokes = [];
+
+  /// The page being edited. Edit it only through this class.
+  final page = PageContent();
 
   /// Undo and redo availability, for buttons.
   final history = ValueNotifier<({bool undo, bool redo})>((
@@ -42,10 +48,11 @@ class InkBuffer extends ChangeNotifier {
   double _pixelRatio = 1;
 
   /// Edits made by the erase gesture in progress, in order.
-  List<_Op>? _erasing;
+  List<PageOp>? _erasing;
   EraserMode _eraserMode = EraserMode.stroke;
 
-  UnmodifiableListView<InkStroke> get strokes => UnmodifiableListView(_strokes);
+  /// The page's strokes, bottom to top. A snapshot.
+  List<Stroke> get strokes => List.unmodifiable(page.strokes);
 
   /// Committed ink as a raster for the current view, or null if empty.
   InkRaster? get raster => _raster;
@@ -59,7 +66,7 @@ class InkBuffer extends ChangeNotifier {
     _viewport = viewport;
     _pixelRatio = pixelRatio;
     final r = _raster;
-    if (_strokes.isNotEmpty &&
+    if (page.objects.isNotEmpty &&
         (r == null || !r.covers(camera, viewport, pixelRatio))) {
       // Same window means the camera is moving: retake cheaply, settle()
       // makes it crisp. A new or resized window gets full resolution.
@@ -84,15 +91,16 @@ class InkBuffer extends ChangeNotifier {
     }
   }
 
-  /// Replaces the page's strokes (sealed) and clears history.
-  void load(List<InkStroke> strokes) {
+  /// Replaces the page's content and clears history. Strokes must be
+  /// sealed.
+  void load(Iterable<CanvasObject> objects) {
     _setSelection(const [], retake: false);
-    _strokes
+    page.objects
       ..clear()
-      ..addAll(strokes);
+      ..addAll(objects);
     _history.clear();
     _historyChanged();
-    _strokesChanged();
+    _contentChanged();
   }
 
   // Selection.
@@ -101,7 +109,7 @@ class InkBuffer extends ChangeNotifier {
   /// selected or while dragging. Drives the floating selection actions.
   final selectionBounds = ValueNotifier<Rect?>(null);
 
-  Set<InkStroke> _selectedSet = {};
+  Set<Stroke> _selectedSet = Set.identity();
   bool _moving = false;
 
   /// A stroke is selected when at least this share of it is inside the loop.
@@ -134,20 +142,20 @@ class InkBuffer extends ChangeNotifier {
       return;
     }
     final poly = <double>[];
-    var area = Rect.zero;
-    for (var i = 0; i < loop.length; i++) {
-      final p = toPage(loop[i]);
+    Bounds? area;
+    for (final screen in loop) {
+      final p = toPage(screen);
       poly
         ..add(p.dx)
         ..add(p.dy);
-      area = i == 0
-          ? Rect.fromLTWH(p.dx, p.dy, 0, 0)
-          : area.expandToInclude(Rect.fromLTWH(p.dx, p.dy, 0, 0));
+      final b = Bounds(p.dx, p.dy, p.dx, p.dy);
+      area = area?.union(b) ?? b;
     }
+    final reach = area!.inflate(1);
     _setSelection([
-      for (final s in _strokes)
-        if (s.bounds.overlaps(area.inflate(1)) &&
-            fractionInside(s.samples, s.length, InkStroke.stride, poly) >=
+      for (final s in page.strokes)
+        if (s.sampleBounds.overlaps(reach) &&
+            fractionInside(s.samples, s.length, Stroke.stride, poly) >=
                 _lassoShare)
           s,
     ]);
@@ -161,8 +169,8 @@ class InkBuffer extends ChangeNotifier {
   /// Whether page point [p] is on the selection (its bounds, padded by
   /// [slop] page units), so a drag there moves it.
   bool selectionContains(Offset p, double slop) {
-    final b = _selectionRect();
-    return b != null && b.inflate(slop).contains(p);
+    final b = _selectionBounds();
+    return b != null && b.inflate(slop).contains(p.dx, p.dy);
   }
 
   void beginMove() {
@@ -184,53 +192,47 @@ class InkBuffer extends ChangeNotifier {
     final offset = live.selectionOffset;
     live.selectionOffset = Offset.zero;
     if (offset != Offset.zero) {
-      _history.execute(_Move(this, List.of(live.selected), offset));
-      _historyChanged();
+      _execute(MoveObjects(live.selected, offset.dx, offset.dy));
     }
-    selectionBounds.value = _selectionRect();
+    selectionBounds.value = _selectionBounds()?.rect;
     live.changed();
   }
 
   /// Removes the selected strokes, undoably.
   void deleteSelection() {
     if (live.selected.isEmpty || _moving) return;
-    final selected = _selectedSet;
-    final ops = [
-      for (var i = _strokes.length - 1; i >= 0; i--)
-        if (selected.contains(_strokes[i])) _Op.remove(i, _strokes[i]),
-    ];
+    final selected = live.selected;
     _setSelection(const [], retake: false);
-    _history.execute(_Edit(this, ops));
-    _historyChanged();
+    _execute(EditPage.remove(page, selected));
   }
 
-  void _setSelection(List<InkStroke> strokes, {bool retake = true}) {
+  void _setSelection(List<Stroke> strokes, {bool retake = true}) {
     live
       ..selected = strokes
       ..selectionOffset = Offset.zero
       ..changed();
-    _selectedSet = strokes.toSet();
-    selectionBounds.value = _selectionRect();
+    _selectedSet = Set.identity()..addAll(strokes);
+    selectionBounds.value = _selectionBounds()?.rect;
     // Selected strokes leave the raster and draw on the live layer.
-    if (retake) _strokesChanged();
+    if (retake) _contentChanged();
   }
 
-  Rect? _selectionRect() {
+  Bounds? _selectionBounds() {
     final selected = live.selected;
     if (selected.isEmpty) return null;
-    var r = selected.first.inkBounds;
+    var b = selected.first.bounds;
     for (final s in selected.skip(1)) {
-      r = r.expandToInclude(s.inkBounds);
+      b = b.union(s.bounds);
     }
-    return r;
+    return b;
   }
 
   // Drawing.
 
-  void begin(InkStroke s, Offset p, double pressure, Duration t) {
+  void begin(Stroke s, Offset p, double pressure, Duration t) {
     commit();
     clearSelection();
-    s.add(p, pressure, t);
+    s.add(p.dx, p.dy, pressure, t);
     live
       ..stroke = s
       ..changed();
@@ -239,7 +241,7 @@ class InkBuffer extends ChangeNotifier {
   void extend(Offset p, double pressure, Duration t) {
     final s = live.stroke;
     if (s == null) return;
-    s.add(p, pressure, t);
+    s.add(p.dx, p.dy, pressure, t);
     live.changed();
   }
 
@@ -251,8 +253,9 @@ class InkBuffer extends ChangeNotifier {
       ..stroke = null
       ..changed();
     s.seal();
-    _history.record(_AddStroke(this, s));
-    _addStroke(s);
+    _history.record(EditPage(page, [PageOp.insert(page.objects.length, s)]));
+    page.objects.add(s);
+    _paintOnRaster(s);
     _historyChanged();
   }
 
@@ -269,11 +272,12 @@ class InkBuffer extends ChangeNotifier {
   void eraseAt(Offset p, double radius) {
     final ops = _erasing;
     if (ops == null) return;
+    final objects = page.objects;
     var changed = false;
-    // From the end, so earlier indices stay valid while editing.
-    for (var i = _strokes.length - 1; i >= 0; i--) {
-      final s = _strokes[i];
-      if (!s.hit(p, radius)) continue;
+    // From the top, so lower indices stay valid while editing.
+    for (var i = objects.length - 1; i >= 0; i--) {
+      final s = objects[i];
+      if (s is! Stroke || !s.hit(p.dx, p.dy, radius)) continue;
       List<Float32List>? pieces;
       if (_eraserMode == EraserMode.partial) {
         // Cut along the centre line, widened by the stroke's typical half
@@ -281,7 +285,7 @@ class InkBuffer extends ChangeNotifier {
         pieces = eraseCircle(
           s.samples,
           s.length,
-          InkStroke.stride,
+          Stroke.stride,
           p.dx,
           p.dy,
           radius + (s.minWidth + s.maxWidth) / 4,
@@ -290,23 +294,24 @@ class InkBuffer extends ChangeNotifier {
         if (pieces == null) continue;
       }
       changed = true;
-      ops.add(_Op.remove(i, s));
-      _strokes.removeAt(i);
+      final remove = PageOp.remove(i, s);
+      ops.add(remove);
+      remove.apply(objects);
       if (pieces == null) continue;
       for (var k = 0; k < pieces.length; k++) {
-        final piece = InkStroke.piece(s, pieces[k]);
-        ops.add(_Op.insert(i + k, piece));
-        _strokes.insert(i + k, piece);
+        final insert = PageOp.insert(i + k, s.piece(pieces[k]));
+        ops.add(insert);
+        insert.apply(objects);
       }
     }
-    if (changed) _strokesChanged();
+    if (changed) _contentChanged();
   }
 
   void endErase() {
     final ops = _erasing;
     _erasing = null;
     if (ops == null || ops.isEmpty) return;
-    _history.record(_Edit(this, ops));
+    _history.record(EditPage(page, ops));
     _historyChanged();
   }
 
@@ -318,19 +323,13 @@ class InkBuffer extends ChangeNotifier {
       ..changed();
   }
 
-  /// Removes every stroke, undoably.
+  /// Removes everything on the page, undoably.
   void clear() {
     commit();
     if (_moving) return;
     clearSelection();
-    if (_strokes.isEmpty) return;
-    _history.execute(
-      _Edit(this, [
-        for (var i = _strokes.length - 1; i >= 0; i--)
-          _Op.remove(i, _strokes[i]),
-      ]),
-    );
-    _historyChanged();
+    if (page.objects.isEmpty) return;
+    _execute(EditPage.clear(page));
   }
 
   // History.
@@ -342,6 +341,7 @@ class InkBuffer extends ChangeNotifier {
     if (_busy || !_history.canUndo) return;
     clearSelection();
     _history.undo();
+    _contentChanged();
     _historyChanged();
   }
 
@@ -349,6 +349,13 @@ class InkBuffer extends ChangeNotifier {
     if (_busy || !_history.canRedo) return;
     clearSelection();
     _history.redo();
+    _contentChanged();
+    _historyChanged();
+  }
+
+  void _execute(Command c) {
+    _history.execute(c);
+    _contentChanged();
     _historyChanged();
   }
 
@@ -357,23 +364,22 @@ class InkBuffer extends ChangeNotifier {
 
   // Raster cache.
 
-  /// Appends one stroke: paints it onto the existing raster instead of
-  /// redrawing the page.
-  void _addStroke(InkStroke s) {
-    _strokes.add(s);
+  /// A stroke was just added on top: paint it onto the existing raster
+  /// instead of redrawing the page.
+  void _paintOnRaster(Stroke s) {
     final old = _raster;
     if (old != null && !_retakeScheduled) {
       _raster = old.withStroke(s);
       old.dispose();
       notifyListeners();
     } else {
-      _strokesChanged();
+      _contentChanged();
     }
   }
 
   /// Any other change: retake the raster once, before the next frame.
   /// Batches bursts such as an eraser crossing many strokes.
-  void _strokesChanged() {
+  void _contentChanged() {
     if (_viewport.isEmpty || _retakeScheduled) return;
     _retakeScheduled = true;
     SchedulerBinding.instance
@@ -388,15 +394,11 @@ class InkBuffer extends ChangeNotifier {
 
   void _retakeRaster({double resolution = 1}) {
     _raster?.dispose();
-    _raster = _strokes.isEmpty || _viewport.isEmpty
+    final strokes = page.strokes.where((s) => !_selectedSet.contains(s));
+    _raster = page.objects.isEmpty || _viewport.isEmpty
         ? null
         : InkRaster.take(
-            _selectedSet.isEmpty
-                ? _strokes
-                : [
-                    for (final s in _strokes)
-                      if (!_selectedSet.contains(s)) s,
-                  ],
+            strokes,
             _camera,
             _viewport,
             _pixelRatio,
@@ -414,84 +416,5 @@ class InkBuffer extends ChangeNotifier {
     history.dispose();
     selectionBounds.dispose();
     super.dispose();
-  }
-}
-
-/// One list edit: insert or remove [stroke] at [index].
-class _Op {
-  _Op.insert(this.index, this.stroke) : insert = true;
-  _Op.remove(this.index, this.stroke) : insert = false;
-
-  final bool insert;
-  final int index;
-  final InkStroke stroke;
-
-  void apply(List<InkStroke> list) =>
-      insert ? list.insert(index, stroke) : list.removeAt(index);
-
-  void revert(List<InkStroke> list) =>
-      insert ? list.removeAt(index) : list.insert(index, stroke);
-}
-
-class _AddStroke implements Command {
-  _AddStroke(this.ink, this.stroke);
-
-  final InkBuffer ink;
-  final InkStroke stroke;
-
-  @override
-  void apply() => ink._addStroke(stroke);
-
-  @override
-  void revert() {
-    ink._strokes.remove(stroke);
-    ink._strokesChanged();
-  }
-}
-
-/// Moves a set of strokes by a page-space offset.
-class _Move implements Command {
-  _Move(this.ink, this.strokes, this.offset);
-
-  final InkBuffer ink;
-  final List<InkStroke> strokes;
-  final Offset offset;
-
-  @override
-  void apply() => _shift(offset);
-
-  @override
-  void revert() => _shift(-offset);
-
-  void _shift(Offset d) {
-    for (final s in strokes) {
-      s.translate(d.dx, d.dy);
-    }
-    ink._strokesChanged();
-  }
-}
-
-/// A sequence of inserts and removes, replayed forwards to apply and
-/// backwards to revert, so stacking order is restored exactly.
-class _Edit implements Command {
-  _Edit(this.ink, this.ops);
-
-  final InkBuffer ink;
-  final List<_Op> ops;
-
-  @override
-  void apply() {
-    for (final op in ops) {
-      op.apply(ink._strokes);
-    }
-    ink._strokesChanged();
-  }
-
-  @override
-  void revert() {
-    for (final op in ops.reversed) {
-      op.revert(ink._strokes);
-    }
-    ink._strokesChanged();
   }
 }

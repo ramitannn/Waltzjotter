@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:waltzjotter/ui/canvas/ink_stroke.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
+import 'package:waltzjotter/domain/models/stroke_brush.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 
 /// Stroke count for profiling, set with
@@ -14,7 +15,7 @@ const bool kAutoCamera = bool.fromEnvironment('WJ_AUTO_CAMERA');
 
 /// Handwriting-like wavy strokes, deterministic. The area grows with
 /// [count] so density stays near 500 strokes per 1400x800.
-List<InkStroke> syntheticStrokes(int count) {
+List<Stroke> syntheticStrokes(int count) {
   final grow = math.sqrt(math.max(count, 500) / 500);
   final area = Size(1400 * grow, 800 * grow);
   final rng = math.Random(42);
@@ -27,10 +28,10 @@ List<InkStroke> syntheticStrokes(int count) {
   ];
 }
 
-InkStroke _stroke(math.Random rng, Offset start) {
-  final s = InkStroke(
-    tool: InkTool.pen,
-    color: kInkColors[rng.nextInt(kInkColors.length)],
+Stroke _stroke(math.Random rng, Offset start) {
+  final s = Stroke(
+    brush: StrokeBrush.pen,
+    color: kInkColors[rng.nextInt(kInkColors.length)].toARGB32(),
     minWidth: 1.2,
     maxWidth: 4,
     unit: 1,
@@ -40,7 +41,8 @@ InkStroke _stroke(math.Random rng, Offset start) {
   for (var i = 0; i < length; i++) {
     final t = i.toDouble();
     s.add(
-      start + Offset(t * 1.5, math.sin(t * 0.35 + phase) * 9),
+      start.dx + t * 1.5,
+      start.dy + math.sin(t * 0.35 + phase) * 9,
       0.4 + 0.5 * math.sin(t * 0.1).abs(),
       Duration(milliseconds: i * 7),
     );

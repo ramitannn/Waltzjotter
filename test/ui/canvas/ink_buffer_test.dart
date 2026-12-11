@@ -1,15 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
+import 'package:waltzjotter/domain/models/stroke_brush.dart';
 import 'package:waltzjotter/ui/canvas/ink_buffer.dart';
-import 'package:waltzjotter/ui/canvas/ink_stroke.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 
 /// Draws a horizontal stroke from x = 0 to 100 at height [y], sampled every
 /// 10 units, and returns it.
-InkStroke draw(InkBuffer ink, double y) {
-  final s = InkStroke(
-    tool: InkTool.pen,
-    color: const Color(0xFF000000),
+Stroke draw(InkBuffer ink, double y) {
+  final s = Stroke(
+    brush: StrokeBrush.pen,
+    color: 0xFF000000,
     minWidth: 1,
     maxWidth: 2,
     unit: 1,
@@ -89,8 +90,8 @@ void main() {
       expect(ink.strokes.first, a);
       final left = ink.strokes[1];
       final right = ink.strokes[2];
-      expect(left.bounds.right, lessThan(50));
-      expect(right.bounds.left, greaterThan(50));
+      expect(left.sampleBounds.right, lessThan(50));
+      expect(right.sampleBounds.left, greaterThan(50));
       expect(left.color, b.color);
       ink.dispose();
     });
@@ -116,7 +117,7 @@ void main() {
       draw(ink, 0);
       erase(ink, EraserMode.partial, const [Offset(0, 0)]);
       expect(ink.strokes, hasLength(1));
-      expect(ink.strokes.single.bounds.left, greaterThan(0));
+      expect(ink.strokes.single.sampleBounds.left, greaterThan(0));
       ink.dispose();
     });
   });
@@ -166,13 +167,13 @@ void main() {
         ..moveSelection(const Offset(10, 30))
         ..moveSelection(const Offset(20, 40))
         ..endMove();
-      expect(a.point(0), const Offset(20, 40));
+      expect((a.x(0), a.y(0)), (20, 40));
       expect(ink.selectionBounds.value!.top, closeTo(39, 1e-6));
       ink.undo();
-      expect(a.point(0), Offset.zero);
+      expect((a.x(0), a.y(0)), (0, 0));
       expect(ink.hasSelection, isFalse);
       ink.redo();
-      expect(a.point(0), const Offset(20, 40));
+      expect((a.x(0), a.y(0)), (20, 40));
       ink.dispose();
     });
 
@@ -198,32 +199,6 @@ void main() {
       draw(ink, 50);
       expect(ink.hasSelection, isFalse);
       ink.dispose();
-    });
-  });
-
-  group('InkStroke storage', () {
-    test('packs samples and grows past its initial capacity', () {
-      final s = InkStroke(
-        tool: InkTool.pen,
-        color: const Color(0xFF000000),
-        minWidth: 1,
-        maxWidth: 2,
-        unit: 1,
-      );
-      for (var i = 0; i < 200; i++) {
-        s.add(
-          Offset(i.toDouble(), -i.toDouble()),
-          i / 200,
-          Duration(milliseconds: 1000 + i),
-        );
-      }
-      s.seal();
-      expect(s.length, 200);
-      expect(s.point(150), const Offset(150, -150));
-      expect(s.pressure(100), closeTo(0.5, 1e-6));
-      expect(s.timeMs(10), closeTo(10, 1e-6));
-      expect(s.bounds, const Rect.fromLTRB(0, -199, 199, 0));
-      expect(s.samples.length, 200 * InkStroke.stride);
     });
   });
 }
