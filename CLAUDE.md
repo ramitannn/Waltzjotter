@@ -22,8 +22,9 @@ flutter test --name "<substring>"             # one test by name
 flutter run -d windows                        # debug
 flutter run --release -d windows              # use this to judge ink latency
 flutter build windows --release               # required check for input or rendering changes
-flutter build windows --profile --dart-define=WJ_SYNTHETIC_STROKES=500 --dart-define=WJ_AUTO_CAMERA=true
-                                              # profiling: 500 strokes + 20 s automatic pan/zoom
+flutter build windows --profile --dart-define=WJ_SYNTHETIC_STROKES=5000 --dart-define=WJ_AUTO_CAMERA=true
+                                              # profiling: synthetic strokes + 20 s automatic pan/zoom;
+                                              # frame stats land in %TEMP%\waltzjotter_frames.txt
 ```
 
 `flutter build windows` sometimes fails with `C1083 ... cpp_client_wrapper\*.cc`; run it again (Flutter tooling race). `LNK1104` means the exe is running.
@@ -37,12 +38,16 @@ Layers point inward: `ui` -> `data` -> `domain` -> `core`. `domain` is pure Dart
 What runs today is `lib/ui/canvas/canvas_view.dart`, set as home in `lib/app/waltzjotter_app.dart`: one unsaved page with pan and zoom. The old diagnostic `lib/ui/dev/pen_spike_view.dart` is no longer reachable. Its drawing pipeline:
 
 - A `Listener` feeds raw `PointerEvent`s to one handler that routes by `PointerDeviceKind`: `stylus` draws with the current tool, `invertedStylus` (eraser end) always erases, `touch` pans and pinch-zooms, `mouse` left-draws, middle-drags to pan and wheel-zooms to the cursor. Trackpad pan and pinch arrive as `PointerPanZoom*` events.
+- The pen's barrel button is any stylus `buttons` bit other than `kPrimaryButton`. `ToolSettings.penButton` maps it to erase, pan or lasso; a gesture keeps the tool it started with (`_gestureTool`).
+- Lasso selection: selected strokes are excluded from the raster and drawn on the live layer, so dragging them is cheap. `InkBuffer.selectionBounds` drives the floating Delete pill and is null while dragging, so nothing rebuilds per pointer move.
+- Every child of the canvas view's root `Stack` must be `Positioned`; a non-positioned child sizes the Stack and once collapsed the canvas to 0x0.
 - Palm rejection lives in `PenProximity`: touch, and the mouse events Windows emulates after a pen lift, are ignored while the pen is down or seen within 500 ms.
 - `Camera` (`lib/domain/geometry/camera.dart`) is an immutable offset plus scale held in a `ValueNotifier`. Strokes are stored in page coordinates. Tool thickness is in screen pixels and divided by the zoom when a stroke starts, so zooming in writes finer.
-- Pressure is normalised from `pressureMin..pressureMax`. Tool settings and the pressure-to-width model (`InkWidths`) live in `lib/ui/canvas/tools/ink_tool.dart`; the palette in `lib/ui/palette/tool_palette.dart` only edits a `ToolSettings` value.
-- `InkBuffer` (`lib/ui/canvas/ink_buffer.dart`) owns the strokes, the undo history and two caches: a vector `ui.Picture` of all committed strokes in page coordinates, and an `InkRaster` (`ink_raster.dart`) of that picture rasterised for the current view with a 25% margin. Impeller has no raster cache, so redrawing vectors every frame made pan and zoom stutter; the committed painter draws the raster image instead and transforms it while the camera moves. `setView` retakes it (at half resolution) only when the view leaves its margin or zooms past 1.6x; `settle` (150 ms after the camera stops) retakes it crisp at full resolution. The GPU driver pools freed buffers, so retake size directly drives memory. A new stroke is painted onto the existing raster rather than rebuilding it.
+- Pressure is normalised from `pressureMin..pressureMax`, then mapped through the user's `PressureCurve`. Tool settings (tool, colour, per-tool thickness, eraser mode, pressure curve) and the pressure-to-width model (`InkWidths`) live in `lib/ui/canvas/tools/ink_tool.dart`; the palette and top bar only edit a `ToolSettings` value.
+- `InkStroke` packs samples into a `Float32List` (x, y, pressure, time ms; `InkStroke.stride`). `seal()` trims it; the outline is computed on first paint and cached as a `Float32List`, so off-screen strokes never pay for it.
+- `InkBuffer` (`lib/ui/canvas/ink_buffer.dart`) owns the strokes, the undo history and an `InkRaster` (`ink_raster.dart`): committed strokes rasterised for the current view with a 25% margin, culled to that area. Impeller has no raster cache, so redrawing vectors every frame made pan and zoom stutter; the committed painter draws the raster image instead and transforms it while the camera moves. `setView` retakes it (at half resolution) only when the view leaves its margin or zooms past 1.6x; `settle` (150 ms after the camera stops) retakes it crisp. A new stroke is painted onto the existing raster; any other change schedules one retake per frame. The GPU driver pools freed buffers, so retake size directly drives memory.
 - The live painter repaints only `LiveInk` (stroke in progress, predicted tip, eraser cursor). Both painters repaint via `Listenable`, never via `setState`.
-- Undo: `CommandStack` and `Command` in `lib/domain/commands/`. Strokes drawn live and erase gestures are `record`ed after the fact (one erase gesture is one step); Clear is `execute`d. Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z.
+- Undo: `CommandStack` and `Command` in `lib/domain/commands/`. A committed stroke is `record`ed after the fact. A lasso move is a `_Move` (translates samples and the cached outline). Erase gestures, lasso delete and Clear are an `_Edit`: an ordered list of insert/remove ops, replayed backwards to undo, so stacking order is exact. The partial eraser removes a stroke and inserts its pieces (`eraseCircle` in `lib/domain/geometry/`), all in the same gesture's edit. Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z.
 - Every stroke is drawn through `strokeOutline` in `lib/domain/geometry/stroke_outline.dart` (streamline smoothing, pressure easing, round caps) and filled as a closed path with quadratic midpoint curves. Never draw raw line segments: pen positions are pixel-snapped and look jagged.
 
 Performance rules: no widget rebuilds on pointer move, cache committed strokes, cull to the viewport. Every canvas edit should become an undoable command once `domain/commands` exists.

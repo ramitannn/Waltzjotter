@@ -4,11 +4,11 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 ## Where we are
 
-- **Current step:** step 1 camera done, plus raster caching for smooth pan/zoom and undo/redo pulled forward from step 3. Awaiting a test on the Spin 3. Next is step 2 (pen engine).
+- **Current step:** step 2 done except tiles (deferred), plus pen barrel button and lasso. Barrel button confirmed on the Spin 3. Step 2 committed. Next: step 3 (document model), binary stroke serialisation.
 - **Last session:** 2026-12-11.
-- **State:** `flutter analyze` clean, `flutter test` passes (33 tests). Windows release build succeeds (needs a second run after the ephemeral folder is regenerated; see Gotchas). Step 1 is uncommitted.
-- **Git:** branch `main`, local only (no remote). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines.
-- **What runs today:** `lib/ui/canvas/canvas_view.dart` is the home screen: a single unsaved page with pen, pencil, eraser, six colours, per-tool thickness, prediction, pan and zoom, a zoom indicator, and undo/redo (buttons top-right, Ctrl+Z / Ctrl+Y). No saving yet. The old pen spike (`lib/ui/dev/`) is unreachable and kept only for diagnostics.
+- **State:** `flutter analyze` clean, `flutter test` passes (60 tests). Windows release build succeeds. Working tree clean.
+- **Git:** branch `main`, local only (no remote). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, then step 2 (pen engine, partial eraser, barrel button, lasso) as the latest commit.
+- **What runs today:** `lib/ui/canvas/canvas_view.dart` is the home screen: a single unsaved page with pen, pencil, stroke and partial eraser, six colours, per-tool thickness, pressure curve (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (buttons top-right, Ctrl+Z / Ctrl+Y). No saving yet. The old pen spike (`lib/ui/dev/`) is unreachable and kept only for diagnostics.
 
 ## Project in one paragraph
 
@@ -30,6 +30,8 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Pen thickness is constant on screen; strokes store page-unit widths (thickness / zoom) | Infinite-canvas convention (Freeform, Concepts): zoom in to write fine detail. Revisit if the user prefers page-constant widths. |
 | Committed ink is drawn from a cached raster image (`InkRaster`), not vectors, and re-rasterised crisp after the camera settles | Impeller re-renders every path every frame (no raster cache), so vector redraws made pan and zoom stutter as the page grew. Trade-off: slightly soft while zooming. Tiles in step 2 can replace it for very large pages. |
 | Raster margin 25% per side; retakes while moving at half resolution, full resolution on settle | Measured (500 strokes, 20 s auto pan/zoom, profile build): with a 50% margin and full-res retakes, private memory reached about 440 MB and held 388 MB after motion, because the GPU driver pools every freed buffer. Now about 265 MB moving, 277 MB settled. Empty page floor is about 146 MB working set (Flutter + Impeller/ANGLE). |
+| Tiles deferred; keep the single `InkRaster` | Measured on 5,000 strokes: steady state well inside budget (p90 4.1 ms); only 1.6% of frames slow, all retakes during continuous 60%-350% zoom swings. Tiles that survive zoom need multi-resolution levels (map-style), a large change for that margin. Revisit if real pages hitch. |
+| Partial eraser cuts at the centre line widened by the stroke's average half width | Cut ends land on the eraser rim; a round cap then fills to the rim. Pieces keep the parent's pencil shade. |
 | Mouse wheel zooms to the cursor; middle-drag pans | Plan called for wheel zoom. Trackpad two-finger scroll still pans. |
 | Material comes from `package:material_ui` | Flutter 3.50 split Material into its own package. Do not import `package:flutter/material.dart`. |
 
@@ -66,7 +68,7 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Palm on screen while writing: yes, it draws, so palm rejection is needed
 - [x] Decide: Flutter built-in input is enough
 - [x] Research delegated ink trail: see docs/delegated-ink-trail.md
-- [ ] Optional: confirm which `buttons` bit the barrel button sets (log stylus-only buttons)
+- [x] Barrel button: no longer needs the exact bit. Any stylus button bit other than tip contact (`kPrimaryButton`) counts as the barrel. Confirmed working on the Spin 3
 
 ### Step 0b: delegated ink trail spike (native, windows/runner)
 - [x] `windows/runner/ink_trail.{h,cpp}`: D3D11 + DComp device, ink trail device, topmost target on the Flutter view HWND, visual with trail
@@ -85,7 +87,6 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Touch never draws (simple palm rejection until step 1 adds touch pan/zoom)
 - [x] Unit tests for the tool model and stroke outline (12 tests pass)
 - [x] User feedback: thickness feels okay; app feels optimised
-- [ ] User feedback on the smooth outlines vs OneNote (smoothing strength may need tuning)
 
 ### Step 1: scaffold and camera
 - [x] `flutter create --platforms=windows --empty`
@@ -99,21 +100,26 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Unit tests for coordinate conversion and palm rejection; widget test for wheel zoom
 - [x] Release build
 - [x] User test 1: zoom choppy and pan jumpy on touch, trackpad and mouse. Cause: every camera frame redrew all committed vectors (Impeller has no raster cache). Fix: `InkRaster` image cache, transformed while moving, retaken crisp on settle; mouse wheel zoom eased over a few frames
-- [ ] Test on the Spin 3 again: smoothness of pan/zoom, softness while zooming, palm while writing, zoomed-in writing
-- [ ] Commit
+- [x] User retest: smooth; thickness constant on screen and zoom feel approved; palm does not pan
+- [x] Commit (`2a9cf03`)
 
 ### Step 2: pen engine
-- [ ] Stylus draws, inverted stylus erases, touch pans (route by `PointerDeviceKind`)
+- [x] Stylus draws, inverted stylus erases, touch pans (route by `PointerDeviceKind`) (done in step 1)
 - [x] Palm rejection: drop touch while pen hovers or is down, plus about 500 ms grace (done in step 1)
-- [ ] Stroke points in `Float32List` (x, y, pressure, time)
+- [x] Stroke points in `Float32List` (x, y, pressure, time ms), 16 bytes per sample; outline cached as `Float32List` (lazily, on first paint) instead of a `Path`
 - [x] Smooth filled stroke outlines: own perfect-freehand-style algorithm in `lib/domain/geometry/stroke_outline.dart` (streamline smoothing, pressure easing, round caps), drawn with quadratic midpoint curves. Fixes the pixelated look vs OneNote. No package needed.
-- [ ] Pressure curve setting
-- [ ] Incremental outline for very long live strokes (currently rebuilt each move; fine so far)
-- [ ] Live stroke on its own repaint layer; committed strokes cached in tiles (spike has the layer split and one cached Picture; tiles still to do)
-- [ ] Viewport culling plus spatial index
-- [ ] Predictive points for the live stroke (working in the spike; port to the engine)
-- [ ] Eraser: stroke eraser (working in the spike; port), then pixel/partial
-- [ ] Profile mode: 60 fps on a synthetic 5,000-stroke page
+- [x] Pressure curve setting: light / normal / firm (`PressureCurve`, exponent 0.6 / 1 / 1.7), tune menu in the top bar
+- [x] Incremental outline: not needed. Measured (AOT): 25 us for 200 samples, 0.4 ms for 3,000 (about 20 s of writing). Revisit only if profiling shows it
+- [x] Live stroke on its own repaint layer (`LiveInk`); committed strokes in one `InkRaster`
+- [x] Viewport culling: raster retakes draw only strokes overlapping the raster area (linear bounds check). No spatial index: a bounds scan of 5,000 strokes costs microseconds; add one only if profiling shows it
+- [x] Predictive points for the live stroke
+- [x] Eraser: stroke eraser and partial eraser (palette toggle when the eraser is selected). Partial cuts strokes at the eraser rim (`domain/geometry/erase_circle.dart`), interpolating all channels; one drag is one undo step
+- [x] Profile, 5,000 strokes, 20 s aggressive auto pan + zoom (60%-350%): p90 4.1 ms total, 18 of 1,115 frames over 16.7 ms (all raster retakes during zoom-out). Not a clean 60 fps under that stress; see Decisions
+- [x] User test: feels okay
+- [x] Pen barrel button with a setting (tune menu): erase (default), pan or lasso. A gesture keeps the tool it started with
+- [x] Lasso tool (pulled forward from step 6): loop selects strokes with at least half their samples inside; drag inside the dashed frame to move; Delete/Backspace or the floating pill deletes; Esc deselects. Move and delete are undoable. Selected strokes leave the raster and draw on the live layer so dragging never retakes it
+- [x] User test on the Spin 3: barrel button works
+- [x] Commit step 2
 
 ### Step 3: document model and undo
 - [ ] `domain/models`: Page, CanvasObject (Stroke, TextBlock, StickyNote, ShapeObj, ImageObj)
@@ -181,6 +187,7 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - Flutter's Windows stylus support (flutter#165323) is recent, but works on Flutter 3.50.1 with this pen, eraser end included.
 - After the pen lifts, Windows sends `mouse` events. Do not treat those as a real mouse for tool switching; ignore mouse events for a short window after stylus activity.
 - `PointerHoverEvent` is not exported by `material_ui`; import it from `package:flutter/gestures.dart`.
+- Every child of the canvas view's root `Stack` must be `Positioned`. A non-positioned child (even a zero-size placeholder) sizes the Stack and collapsed the canvas to 0x0 once.
 - The plan file lives outside the repo at `C:\Users\ralph\.claude\plans\hello-let-us-plan-serene-shamir.md`. This handoff is the in-repo source of truth.
 - Run `dart format lib test` before analysing; the lints require trailing commas.
 - `flutter build windows` can fail with `C1083: Cannot open source file ... cpp_client_wrapper\core_implementations.cc` after `windows/flutter/ephemeral` is regenerated (e.g. by `flutter test` or a pub get). The first build copies the wrapper sources too late; run the build again and it succeeds. Our CMake is the stock template, so this is a Flutter tooling race, not our config. `LNK1104` on `waltzjotter.exe` means an instance is still running; build `--profile` instead (separate output folder) if you need to keep it open.
@@ -197,3 +204,5 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - **2026-12-11 (later):** Step 1 camera. New home `lib/ui/canvas/canvas_view.dart` (drawing code moved out of the spike), strokes in page coordinates, `Camera` value class, touch/trackpad/wheel/middle-drag navigation, palm rejection, zoom indicator. Thickness is screen-constant (zoom in to write finer). 24 tests pass. Release build succeeds on the second run (Flutter wrapper-copy race, logged in Gotchas). Next: Spin 3 test, commit, then step 2.
 - **2026-12-11 (later):** User found zoom choppy and pan jumpy on every input. Root cause: full vector redraw per camera frame. Added `InkRaster` (committed ink as one image with a 50% margin; transformed while moving, retaken crisp 150 ms after the camera settles; new strokes painted onto it incrementally), cached sealed stroke paths, and eased wheel zoom. Added undo/redo (`CommandStack`; strokes, erase gestures, clear). Eraser hit test now checks segments, not just samples. 33 tests pass, release build OK. Next: Spin 3 retest, commit, step 2.
 - **2026-12-11 (later):** User saw 309 MB in Task Manager. Added profiling flags (`WJ_SYNTHETIC_STROKES`, `WJ_AUTO_CAMERA`) and measured: no leak, but driver-pooled raster buffers held about 180 MB after motion. Cut the margin to 25% and made motion retakes half resolution; memory after motion dropped from 388 to 277 MB private. Next: Spin 3 retest (smoothness and memory), commit, step 2.
+- **2026-12-11 (later):** User approved step 1 feel; committed `2a9cf03`. Step 2: frame-time logging for profiling runs (`%TEMP%\waltzjotter_frames.txt`), auto camera on a vsync ticker (Windows timers tick at about 15.6 ms, which halved the frame rate). Packed `Float32List` stroke storage with lazy outline cache, raster retakes culled to the view and batched once per frame, vector page picture removed, pressure curve presets, partial eraser with exact rim cuts and single-step undo. 5,000 strokes: 18 of 1,115 frames over budget (was 24), memory after motion about 330 MB (was 390). Tiles and incremental outline deferred on measurements. 47 tests pass. Next: Spin 3 test, commit, step 3.
+- **2026-12-11 (later):** User: step 2 feels okay. Added the pen barrel button (setting: erase / pan / lasso; detected as any non-contact stylus bit) and a lasso tool (select, move, delete, all undoable). A widget test caught a real bug: a non-positioned `SizedBox.shrink` in the root Stack collapsed the whole canvas to 0x0; Stack children there must stay `Positioned`. 60 tests pass, release build OK. Next: Spin 3 test of barrel and lasso, commit, step 3.

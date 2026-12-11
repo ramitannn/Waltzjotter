@@ -26,4 +26,74 @@ void main() {
     // Let the settle timer fire.
     await tester.pump(const Duration(milliseconds: 200));
   });
+
+  testWidgets('lasso selects a stroke and Delete removes it', (tester) async {
+    await tester.pumpWidget(const WaltzjotterApp());
+    await drawLine(tester);
+    await tester.tap(find.byTooltip('Lasso: select, move, delete'));
+    await tester.pump();
+    await lassoAroundLine(tester);
+    expect(find.text('Delete'), findsOneWidget);
+
+    await tester.tap(find.text('Delete'));
+    await tester.pump();
+    expect(find.text('Delete'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('pen barrel button erases by default', (tester) async {
+    await tester.pumpWidget(const WaltzjotterApp());
+    await drawLine(tester);
+
+    // Stylus drag across the line with the barrel button held.
+    final pen = await tester.startGesture(
+      const Offset(200, 150),
+      kind: PointerDeviceKind.stylus,
+      buttons: kPrimaryButton | kSecondaryButton,
+    );
+    for (var y = 160.0; y <= 250; y += 10) {
+      await pen.moveTo(Offset(200, y));
+    }
+    await pen.up();
+    await tester.pump();
+    // Let palm rejection's grace period pass before using the mouse.
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.byTooltip('Lasso: select, move, delete'));
+    await tester.pump();
+    await lassoAroundLine(tester);
+    expect(find.text('Delete'), findsNothing); // nothing left to select
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+}
+
+/// Draws a horizontal line from (100, 200) to (300, 200) with the mouse.
+Future<void> drawLine(WidgetTester tester) async {
+  final mouse = await tester.startGesture(
+    const Offset(100, 200),
+    kind: PointerDeviceKind.mouse,
+  );
+  for (var x = 110.0; x <= 300; x += 10) {
+    await mouse.moveTo(Offset(x, 200));
+  }
+  await mouse.up();
+  await tester.pump();
+}
+
+/// Loops the lasso round the line drawn by [drawLine].
+Future<void> lassoAroundLine(WidgetTester tester) async {
+  final loop = await tester.startGesture(
+    const Offset(80, 170),
+    kind: PointerDeviceKind.mouse,
+  );
+  for (final p in const [
+    Offset(320, 170),
+    Offset(320, 230),
+    Offset(80, 230),
+    Offset(80, 172),
+  ]) {
+    await loop.moveTo(p);
+  }
+  await loop.up();
+  await tester.pump();
 }

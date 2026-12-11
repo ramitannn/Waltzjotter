@@ -21,10 +21,11 @@ class InkRaster {
     this.marginPx,
   );
 
-  /// Rasterises [page] (page coordinates) as seen through [camera].
+  /// Rasterises [strokes] (page coordinates, bottom to top) as seen
+  /// through [camera]. Only strokes overlapping the raster are drawn.
   /// [resolution] below 1 renders fewer pixels, for use while moving.
   factory InkRaster.take(
-    ui.Picture page,
+    List<InkStroke> strokes,
     Camera camera,
     Size viewport,
     double devicePixelRatio, {
@@ -38,8 +39,22 @@ class InkRaster {
     );
     final width = (viewport.width * ratio + margin.dx * 2).ceil();
     final height = (viewport.height * ratio + margin.dy * 2).ceil();
+
+    // The raster's area in page coordinates, for culling.
+    final mx = margin.dx / ratio;
+    final my = margin.dy / ratio;
+    final area = Rect.fromLTRB(
+      (-mx - camera.x) / camera.scale,
+      (-my - camera.y) / camera.scale,
+      (viewport.width + mx - camera.x) / camera.scale,
+      (viewport.height + my - camera.y) / camera.scale,
+    );
+
     final recorder = ui.PictureRecorder();
-    _pageTransform(Canvas(recorder), camera, ratio, margin).drawPicture(page);
+    final canvas = _pageTransform(Canvas(recorder), camera, ratio, margin);
+    for (final s in strokes) {
+      if (s.inkBounds.overlaps(area)) s.paint(canvas);
+    }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(width, height);
     picture.dispose();

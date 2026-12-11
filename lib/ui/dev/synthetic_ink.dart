@@ -12,11 +12,11 @@ const int kSyntheticStrokes = int.fromEnvironment('WJ_SYNTHETIC_STROKES');
 /// for memory and frame-time profiling without hands on the device.
 const bool kAutoCamera = bool.fromEnvironment('WJ_AUTO_CAMERA');
 
-/// Handwriting-like wavy strokes spread over [area], deterministic.
-List<InkStroke> syntheticStrokes(
-  int count, {
-  Size area = const Size(1400, 800),
-}) {
+/// Handwriting-like wavy strokes, deterministic. The area grows with
+/// [count] so density stays near 500 strokes per 1400x800.
+List<InkStroke> syntheticStrokes(int count) {
+  final grow = math.sqrt(math.max(count, 500) / 500);
+  final area = Size(1400 * grow, 800 * grow);
   final rng = math.Random(42);
   return [
     for (var n = 0; n < count; n++)

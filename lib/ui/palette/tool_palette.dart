@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
@@ -51,34 +53,48 @@ class ToolPalette extends StatelessWidget {
                   selected: settings.color == c,
                   onTap: () => onChanged(settings.withColor(c)),
                 ),
-              const _Divider(),
-              _ThicknessPreview(settings: settings),
-              const SizedBox(height: 4),
-              SizedBox(
-                height: 110,
-                child: RotatedBox(
-                  quarterTurns: 3,
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 4,
-                      activeTrackColor: AppColors.ink,
-                      inactiveTrackColor: const Color(0x22000000),
-                      thumbColor: AppColors.chrome,
-                      overlayShape: SliderComponentShape.noOverlay,
-                    ),
-                    child: Slider(
-                      value: settings.currentThickness,
-                      min: range.min,
-                      max: range.max,
-                      onChanged: (v) => onChanged(settings.withThickness(v)),
+              if (settings.tool.hasThickness) ...[
+                const _Divider(),
+                _ThicknessPreview(settings: settings),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 110,
+                  child: RotatedBox(
+                    quarterTurns: 3,
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 4,
+                        activeTrackColor: AppColors.ink,
+                        inactiveTrackColor: const Color(0x22000000),
+                        thumbColor: AppColors.chrome,
+                        overlayShape: SliderComponentShape.noOverlay,
+                      ),
+                      child: Slider(
+                        value: settings.currentThickness,
+                        min: range.min,
+                        max: range.max,
+                        onChanged: (v) => onChanged(settings.withThickness(v)),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Text(
-                settings.currentThickness.round().toString(),
-                style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
-              ),
+                Text(
+                  settings.currentThickness.round().toString(),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF8E8E93),
+                  ),
+                ),
+              ],
+              if (settings.tool == InkTool.eraser) ...[
+                const _Divider(),
+                for (final mode in EraserMode.values)
+                  _EraserModeButton(
+                    mode: mode,
+                    selected: settings.eraserMode == mode,
+                    onTap: () => onChanged(settings.withEraserMode(mode)),
+                  ),
+              ],
             ],
           ),
         ),
@@ -119,6 +135,7 @@ class _ToolButton extends StatelessWidget {
         InkTool.pen => 'Pen',
         InkTool.pencil => 'Pencil',
         InkTool.eraser => 'Eraser',
+        InkTool.lasso => 'Lasso: select, move, delete',
       },
       child: GestureDetector(
         onTap: onTap,
@@ -158,6 +175,34 @@ class _NibPainter extends CustomPainter {
       ..color = const Color(0x33000000);
 
     switch (tool) {
+      case InkTool.lasso:
+        // A dashed loop with a tail, like a lasso rope.
+        final loop = Rect.fromCenter(
+          center: Offset(w / 2 + 2, cy - 3),
+          width: 26,
+          height: 18,
+        );
+        final rope = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFF3A3A3C);
+        const segments = 12;
+        for (var k = 0; k < segments; k += 2) {
+          canvas.drawArc(
+            loop,
+            k * 2 * math.pi / segments,
+            2 * math.pi / segments,
+            false,
+            rope,
+          );
+        }
+        canvas.drawPath(
+          Path()
+            ..moveTo(loop.left + 6, loop.bottom - 2)
+            ..quadraticBezierTo(loop.left, cy + 12, loop.left + 8, cy + 16),
+          rope,
+        );
       case InkTool.eraser:
         final body = RRect.fromLTRBR(
           6,
@@ -254,6 +299,50 @@ class _Swatch extends StatelessWidget {
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+      ),
+    );
+  }
+}
+
+class _EraserModeButton extends StatelessWidget {
+  const _EraserModeButton({
+    required this.mode,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final EraserMode mode;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, tip) = switch (mode) {
+      EraserMode.stroke => ('Stroke', 'Erase whole strokes'),
+      EraserMode.partial => ('Part', 'Erase only what you touch'),
+    };
+    return Tooltip(
+      message: tip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 44,
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.ink : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: selected ? AppColors.chrome : const Color(0xFF8E8E93),
+            ),
+          ),
         ),
       ),
     );

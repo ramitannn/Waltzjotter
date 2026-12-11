@@ -26,6 +26,44 @@ void main() {
     });
   });
 
+  group('PressureCurve', () {
+    test('normal is linear', () {
+      expect(PressureCurve.normal.apply(0.3), closeTo(0.3, 1e-9));
+    });
+
+    test('light reaches width sooner, firm later; ends fixed', () {
+      expect(PressureCurve.light.apply(0.3), greaterThan(0.3));
+      expect(PressureCurve.firm.apply(0.3), lessThan(0.3));
+      for (final c in PressureCurve.values) {
+        expect(c.apply(0), 0);
+        expect(c.apply(1), 1);
+      }
+    });
+
+    test('settings keep the curve and eraser mode across tool changes', () {
+      final s = const ToolSettings()
+          .withPressureCurve(PressureCurve.firm)
+          .withEraserMode(EraserMode.partial)
+          .withTool(InkTool.pencil);
+      expect(s.pressureCurve, PressureCurve.firm);
+      expect(s.eraserMode, EraserMode.partial);
+    });
+
+    test('pen button defaults to erase and is kept across changes', () {
+      expect(const ToolSettings().penButton, PenButtonAction.erase);
+      final s = const ToolSettings()
+          .withPenButton(PenButtonAction.lasso)
+          .withTool(InkTool.pencil)
+          .withColor(kInkColors[1]);
+      expect(s.penButton, PenButtonAction.lasso);
+    });
+
+    test('lasso has no thickness', () {
+      expect(InkTool.lasso.hasThickness, isFalse);
+      expect(InkTool.pen.hasThickness, isTrue);
+    });
+  });
+
   group('InkWidths', () {
     test('pen spans 30 to 100 percent of thickness', () {
       final w = InkWidths.forTool(InkTool.pen, 10);
