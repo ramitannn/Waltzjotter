@@ -11,6 +11,7 @@ import 'package:waltzjotter/domain/geometry/bounds.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
 import 'package:waltzjotter/domain/geometry/erase_circle.dart';
 import 'package:waltzjotter/domain/geometry/lasso.dart';
+import 'package:waltzjotter/domain/geometry/shape_snap.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/ui/canvas/ink_raster.dart';
@@ -361,9 +362,36 @@ class InkBuffer extends ChangeNotifier {
 
   void extend(Offset p, double pressure, Duration t) {
     final s = live.stroke;
-    if (s == null) return;
+    // A snapped stroke is final until the pen lifts.
+    if (s == null || s.isSealed) return;
     s.add(p.dx, p.dy, pressure, t);
     live.changed();
+  }
+
+  /// Swaps the live stroke for the clean line, ellipse or rectangle it
+  /// looks like, if any. The pen lifting then commits it as usual, so
+  /// drawing and snapping are one undo step.
+  void snapLive() {
+    final s = live.stroke;
+    if (s == null || s.isSealed) return;
+    final clean = snapShape(
+      s.samples,
+      s.length,
+      minSize: 24 * s.unit,
+      step: 2 * s.unit,
+      pressure: s.averagePressure,
+    );
+    if (clean == null) return;
+    live
+      ..stroke = Stroke.sealed(
+        brush: s.brush,
+        color: s.color,
+        minWidth: s.minWidth,
+        maxWidth: s.maxWidth,
+        unit: s.unit,
+        samples: clean,
+      )
+      ..changed();
   }
 
   /// Finishes the live stroke and records it for undo.
@@ -533,7 +561,19 @@ class InkBuffer extends ChangeNotifier {
             _viewport,
             _pixelRatio,
             resolution: resolution,
+            dark: _dark,
           );
+  }
+
+  bool _dark = false;
+
+  /// Paints ink for dark paper (near-black ink shows near-white).
+  bool get dark => _dark;
+  set dark(bool value) {
+    if (value == _dark) return;
+    _dark = value;
+    live.changed();
+    _contentChanged();
   }
 
   bool _disposed = false;

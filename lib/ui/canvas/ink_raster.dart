@@ -22,6 +22,7 @@ class InkRaster {
     this.devicePixelRatio,
     this.renderRatio,
     this.marginPx,
+    this.dark,
   );
 
   /// Rasterises [objects] (page coordinates, bottom to top) as seen
@@ -33,6 +34,7 @@ class InkRaster {
     Size viewport,
     double devicePixelRatio, {
     double resolution = 1,
+    bool dark = false,
   }) {
     final ratio = devicePixelRatio * resolution;
     // Whole pixels, so an unmoved full-resolution raster maps 1:1.
@@ -57,7 +59,7 @@ class InkRaster {
     final canvas = _pageTransform(Canvas(recorder), camera, ratio, margin);
     final map = _pageMap(camera, ratio, margin);
     for (final o in objects) {
-      if (o.bounds.overlaps(area)) paintObject(canvas, o, map);
+      if (o.bounds.overlaps(area)) paintObject(canvas, o, map, dark: dark);
     }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(width, height);
@@ -69,6 +71,7 @@ class InkRaster {
       devicePixelRatio,
       ratio,
       margin,
+      dark,
     );
   }
 
@@ -91,6 +94,9 @@ class InkRaster {
 
   /// Margin in image pixels.
   final Offset marginPx;
+
+  /// Painted for dark paper.
+  final bool dark;
 
   /// True when taken at full resolution for its camera.
   bool get isFull => renderRatio == devicePixelRatio;
@@ -128,6 +134,7 @@ class InkRaster {
       _pageTransform(canvas, camera, renderRatio, marginPx),
       object,
       _pageMap(camera, renderRatio, marginPx),
+      dark: dark,
     );
     final picture = recorder.endRecording();
     final next = picture.toImageSync(image.width, image.height);
@@ -139,6 +146,7 @@ class InkRaster {
       devicePixelRatio,
       renderRatio,
       marginPx,
+      dark,
     );
   }
 

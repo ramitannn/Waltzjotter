@@ -34,6 +34,34 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
   });
 
+  testWidgets('zooming the page takes keyboard focus back for Ctrl+Z', (
+    tester,
+  ) async {
+    final page = PageContent();
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await drawLine(tester);
+    Future<void> ctrlZ() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    // Focus lost to something outside the canvas: shortcuts are dead.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await ctrlZ();
+    expect(page.objects, hasLength(1));
+
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(const Offset(200, 200)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, -200)));
+    await tester.pumpAndSettle();
+    await ctrlZ();
+    expect(page.objects, isEmpty);
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
   testWidgets('lasso selects a stroke and Delete removes it', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     await drawLine(tester);
@@ -300,6 +328,52 @@ void main() {
     final box = (page.objects.single as ShapeObj).box;
     expect([box.centreX, box.centreY], [450, 320]);
     await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  group('hold to snap', () {
+    /// Draws a wobbly circle with the mouse, then holds still for [hold]
+    /// before lifting.
+    Future<Stroke> drawCircle(WidgetTester tester, Duration hold) async {
+      final page = PageContent();
+      await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+      Offset at(int i) => Offset(
+        300 + (80 + 4 * math.sin(i * 1.7)) * math.cos(i * math.pi / 24),
+        300 + (80 + 4 * math.sin(i * 1.7)) * math.sin(i * math.pi / 24),
+      );
+      final mouse = await tester.startGesture(
+        at(0),
+        kind: PointerDeviceKind.mouse,
+      );
+      for (var i = 1; i <= 48; i++) {
+        await mouse.moveTo(at(i));
+      }
+      await tester.pump(hold);
+      await mouse.up();
+      await tester.pump();
+      return page.objects.single as Stroke;
+    }
+
+    double radiusSpread(Stroke s) {
+      final r = [
+        for (var i = 0; i < s.length; i++)
+          math.sqrt(math.pow(s.x(i) - 300, 2) + math.pow(s.y(i) - 300, 2)),
+      ];
+      return r.reduce(math.max) - r.reduce(math.min);
+    }
+
+    testWidgets('holding the pen still snaps a circle', (tester) async {
+      final s = await drawCircle(tester, const Duration(milliseconds: 600));
+      // Resampled every 2 px (the drawing had 49 points) on an ellipse
+      // fitted to the wobbly bounds.
+      expect(s.length, greaterThan(200));
+      expect(radiusSpread(s), lessThan(4));
+    });
+
+    testWidgets('lifting straight away keeps the ink as drawn', (tester) async {
+      final s = await drawCircle(tester, Duration.zero);
+      expect(s.length, 49);
+      expect(radiusSpread(s), greaterThan(6));
+    });
   });
 
   group('handwriting to text', () {

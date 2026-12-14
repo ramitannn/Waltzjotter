@@ -98,6 +98,12 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   static const _settleDelay = Duration(milliseconds: 150);
   Timer? _settleTimer;
 
+  /// Holding the pen this still for this long snaps the stroke to a shape.
+  static const _holdDelay = Duration(milliseconds: 500);
+  static const _holdSlop = 4.0; // screen pixels
+  Timer? _holdTimer;
+  Offset _holdAt = Offset.zero;
+
   /// Pointer currently drawing, erasing or lassoing, and its tool.
   int? _inkPointer;
   InkTool _gestureTool = InkTool.pen;
@@ -166,6 +172,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   @override
   void dispose() {
     _settleTimer?.cancel();
+    _holdTimer?.cancel();
     _autoCamera?.dispose();
     _wheelTicker.dispose();
     _camera.dispose();
@@ -328,6 +335,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     if (e is PointerDownEvent) {
       _closePicker();
       _endEdit();
+      _takeFocus();
     }
     switch (e.kind) {
       case PointerDeviceKind.stylus:
@@ -409,6 +417,15 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     return _settings.tool;
   }
 
+  /// Restarts the hold-to-snap clock with the pen at [at].
+  void _hold(Offset at) {
+    _holdAt = at;
+    _holdTimer?.cancel();
+    // Strokes along the ruler are already straight.
+    if (_snapEdge != null) return;
+    _holdTimer = Timer(_holdDelay, _ink.snapLive);
+  }
+
   void _onInk(PointerEvent e) {
     final cam = _cam;
     // A gesture keeps the tool it started with, even if the barrel button
@@ -484,6 +501,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
             pressure,
             e.timeStamp,
           );
+          _hold(at);
       }
     } else if (e.pointer == _inkPointer) {
       final ended = e is PointerUpEvent || e is PointerCancelEvent;
@@ -544,7 +562,11 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
             InkTool.crayon:
           if (e is PointerMoveEvent) {
             _ink.extend(_inkPoint(e.localPosition), pressure, e.timeStamp);
+            if ((e.localPosition - _holdAt).distance > _holdSlop) {
+              _hold(e.localPosition);
+            }
           } else if (ended) {
+            _holdTimer?.cancel();
             _ink.commit();
           }
       }
@@ -784,6 +806,16 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     });
   }
 
+  /// Shortcuts (Ctrl+Z, Delete, ...) only reach the canvas while focus is
+  /// inside it. Focus can end up elsewhere (a closed popup, a removed
+  /// widget, the window), so any press, scroll or pinch on the page takes
+  /// it back, unless a text box on the page is being edited.
+  void _takeFocus() {
+    if (_ink.editing == null && !_canvasFocus.hasFocus) {
+      _canvasFocus.requestFocus();
+    }
+  }
+
   /// Ends text editing, if any. Empty text blocks are removed.
   void _endEdit() {
     final o = _ink.editing;
@@ -814,7 +846,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
       controller: _editText,
       focusNode: _editFocus,
       maxLines: null,
-      style: o is TextBlock ? textStyle(o) : stickyStyle(),
+      style: o is TextBlock ? textStyle(o, dark: _ink.dark) : stickyStyle(),
       decoration: const InputDecoration.collapsed(hintText: 'Type here'),
     );
     return Positioned.fill(
@@ -897,7 +929,10 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     return (focal: focal, span: span / _touches.length);
   }
 
-  void _onPanZoomStart(PointerPanZoomStartEvent e) => _trackpadScale = 1;
+  void _onPanZoomStart(PointerPanZoomStartEvent e) {
+    _takeFocus();
+    _trackpadScale = 1;
+  }
 
   void _onPanZoomUpdate(PointerPanZoomUpdateEvent e) {
     _pan(e.localPanDelta);
@@ -909,6 +944,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
 
   void _onSignal(PointerSignalEvent e) {
     if (e is! PointerScrollEvent) return;
+    _takeFocus();
     GestureBinding.instance.pointerSignalResolver.register(e, (event) {
       final s = event as PointerScrollEvent;
       if (s.scrollDelta.dy != 0) {
@@ -1042,6 +1078,13 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final viewport = MediaQuery.sizeOf(context);
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (dark != _ink.dark) {
+      // After the frame: the setter notifies listeners.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ink.dark = dark;
+      });
+    }
     if (viewport != _viewport || pixelRatio != _pixelRatio) {
       _viewport = viewport;
       _pixelRatio = pixelRatio;
@@ -1366,7 +1409,8 @@ class _LivePainter extends CustomPainter {
         canvas,
         s,
         _screenMap(cam, dpr, Offset.zero),
-        tip: s.predictTip(_lookAhead, _maxPredictPx),
+        dark: ink.dark,
+        tip: s.isSealed ? null : s.predictTip(_lookAhead, _maxPredictPx),
       );
       canvas.restore();
     }
@@ -1385,7 +1429,7 @@ class _LivePainter extends CustomPainter {
         ..drawCircle(
           c,
           live.cursorRadius,
-          Paint()..color = const Color(0x14000000),
+          Paint()..color = Color(ink.dark ? 0x14FFFFFF : 0x14000000),
         )
         ..drawCircle(
           c,
@@ -1393,7 +1437,7 @@ class _LivePainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1
-            ..color = const Color(0x66000000),
+            ..color = Color(ink.dark ? 0x66FFFFFF : 0x66000000),
         );
     }
   }
@@ -1408,7 +1452,7 @@ class _LivePainter extends CustomPainter {
     canvas.translate(offset.dx, offset.dy);
     final map = _screenMap(cam, dpr, offset);
     for (final o in shown) {
-      paintObject(canvas, o, map);
+      paintObject(canvas, o, map, dark: ink.dark);
     }
     canvas.restore();
 

@@ -282,4 +282,45 @@ void main() {
     ink.undo();
     expect(ink.page.objects, [a, b]);
   });
+
+  test('switching to dark paper is not an edit', () {
+    final ink = InkBuffer();
+    draw(ink, 0);
+    final revision = ink.revision.value;
+    ink.dark = true;
+    expect(ink.dark, isTrue);
+    expect(ink.revision.value, revision);
+    expect(ink.history.value, (undo: true, redo: false));
+  });
+
+  test('holding still snaps the live stroke; jitter after it is ignored', () {
+    final ink = InkBuffer();
+    final s = Stroke(
+      brush: StrokeBrush.pen,
+      color: 0xFF000000,
+      minWidth: 1,
+      maxWidth: 2,
+      unit: 1,
+    );
+    ink.begin(s, Offset.zero, 0.5, Duration.zero);
+    for (var i = 1; i <= 20; i++) {
+      ink.extend(
+        Offset(i * 10.0, i.isEven ? 1 : -1),
+        0.5,
+        Duration(milliseconds: i * 8),
+      );
+    }
+    ink
+      ..snapLive()
+      ..extend(const Offset(205, 3), 0.5, const Duration(milliseconds: 900))
+      ..commit();
+    final line = ink.page.objects.single as Stroke;
+    expect(line, isNot(same(s)));
+    expect(line.x(line.length - 1), 200);
+    for (var i = 0; i < line.length; i++) {
+      expect(line.y(i), closeTo(line.x(i) / 200, 1e-4));
+    }
+    ink.undo();
+    expect(ink.page.objects, isEmpty);
+  });
 }

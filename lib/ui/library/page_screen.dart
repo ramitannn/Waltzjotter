@@ -10,7 +10,7 @@ import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/ui/canvas/canvas_view.dart';
 import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
 import 'package:waltzjotter/ui/canvas/painting/page_render.dart';
-import 'package:waltzjotter/ui/core/theme/app_theme.dart';
+import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/library/dialogs.dart';
 
 /// One page open for editing. Saves a second after the last edit, and
@@ -150,12 +150,13 @@ class _PageScreenState extends State<PageScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = AppChrome.of(context);
     return CanvasView(
       page: _content,
       onEdited: _onEdited,
       onSaveImage: widget.repository.saveImage,
       header: Material(
-        color: AppColors.chrome,
+        color: chrome.surface,
         elevation: 2,
         borderRadius: BorderRadius.circular(24),
         child: Padding(
@@ -175,8 +176,8 @@ class _PageScreenState extends State<PageScreen> {
                   child: Text(
                     _page.title,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.ink,
+                    style: TextStyle(
+                      color: chrome.text,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

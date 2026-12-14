@@ -15,6 +15,8 @@ class WaltzjotterApp extends StatelessWidget {
       title: 'Waltzjotter',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
+      // Follows the Windows light or dark setting.
+      darkTheme: AppTheme.dark(),
       home: LibraryView(repository: repository),
     );
   }

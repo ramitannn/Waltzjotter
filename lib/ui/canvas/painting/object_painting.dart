@@ -11,29 +11,35 @@ import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 const double kStickyFontSize = 20;
 const double kStickyPadding = 16;
 
-/// Draws any object in page coordinates; see [paintStroke] for [map].
-void paintObject(Canvas canvas, CanvasObject o, PageMap map) {
+/// Draws any object in page coordinates; see [paintStroke] for [map] and
+/// [dark].
+void paintObject(
+  Canvas canvas,
+  CanvasObject o,
+  PageMap map, {
+  bool dark = false,
+}) {
   switch (o) {
     case final Stroke s:
-      paintStroke(canvas, s, map);
+      paintStroke(canvas, s, map, dark: dark);
     case final BoxedObject b:
       canvas
         ..save()
         ..translate(b.box.centreX, b.box.centreY)
         ..rotate(b.box.rotation)
         ..translate(-b.box.width / 2, -b.box.height / 2);
-      _paintBoxed(canvas, b);
+      _paintBoxed(canvas, b, dark);
       canvas.restore();
   }
 }
 
 /// Paints [b] in its own frame: origin at its top-left corner, unrotated.
-void _paintBoxed(Canvas canvas, BoxedObject b) {
+void _paintBoxed(Canvas canvas, BoxedObject b, bool dark) {
   final size = Size(b.box.width, b.box.height);
   final rect = Offset.zero & size;
   switch (b) {
     case final TextBlock t:
-      final text = textLayout(t);
+      final text = textLayout(t, dark: dark);
       text.paint(canvas, Offset.zero);
       text.dispose();
     case final StickyNote n:
@@ -54,14 +60,18 @@ void _paintBoxed(Canvas canvas, BoxedObject b) {
         ..strokeWidth = s.strokeWidth
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
-        ..color = Color(s.strokeColor);
+        ..color = inkColor(s.strokeColor, dark: dark);
       final fill = s.fillColor;
       switch (s.kind) {
         case ShapeKind.rectangle:
-          if (fill != null) canvas.drawRect(rect, Paint()..color = Color(fill));
+          if (fill != null) {
+            canvas.drawRect(rect, Paint()..color = inkColor(fill, dark: dark));
+          }
           canvas.drawRect(rect, line);
         case ShapeKind.ellipse:
-          if (fill != null) canvas.drawOval(rect, Paint()..color = Color(fill));
+          if (fill != null) {
+            canvas.drawOval(rect, Paint()..color = inkColor(fill, dark: dark));
+          }
           canvas.drawOval(rect, line);
         case ShapeKind.line || ShapeKind.arrow:
           final y = size.height / 2;
@@ -89,8 +99,11 @@ void _paintBoxed(Canvas canvas, BoxedObject b) {
   }
 }
 
-TextStyle textStyle(TextBlock t) =>
-    TextStyle(color: Color(t.color), fontSize: t.fontSize, height: 1.3);
+TextStyle textStyle(TextBlock t, {bool dark = false}) => TextStyle(
+  color: inkColor(t.color, dark: dark),
+  fontSize: t.fontSize,
+  height: 1.3,
+);
 
 TextStyle stickyStyle() => const TextStyle(
   color: AppColors.ink,
@@ -102,8 +115,11 @@ TextStyle stickyStyle() => const TextStyle(
 ///
 /// shortcut: laid out on every paint; cache per object if pages with many
 /// text blocks make raster retakes slow.
-TextPainter textLayout(TextBlock t) => TextPainter(
-  text: TextSpan(text: t.text, style: textStyle(t)),
+TextPainter textLayout(TextBlock t, {bool dark = false}) => TextPainter(
+  text: TextSpan(
+    text: t.text,
+    style: textStyle(t, dark: dark),
+  ),
   textDirection: TextDirection.ltr,
 )..layout(minWidth: t.box.width, maxWidth: t.box.width);
 

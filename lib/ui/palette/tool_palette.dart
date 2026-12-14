@@ -2,8 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
-import 'package:waltzjotter/ui/core/theme/app_theme.dart';
+import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 
 /// Freeform-style floating palette: grip, undo and redo, tools, colours
 /// and thickness.
@@ -44,6 +45,7 @@ class ToolPalette extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = AppChrome.of(context);
     final tool = settings.tool;
     final range = kThicknessRange[tool]!;
     final color = settings.color;
@@ -53,9 +55,9 @@ class ToolPalette extends StatelessWidget {
       fit: BoxFit.scaleDown,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: AppColors.chrome,
+          color: chrome.surface,
           borderRadius: BorderRadius.circular(36),
-          border: Border.all(color: AppColors.chromeBorder),
+          border: Border.all(color: chrome.border),
           boxShadow: const [
             BoxShadow(
               color: Color(0x1F000000),
@@ -130,9 +132,9 @@ class ToolPalette extends StatelessWidget {
                     child: SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         trackHeight: 4,
-                        activeTrackColor: AppColors.ink,
+                        activeTrackColor: chrome.text,
                         inactiveTrackColor: const Color(0x22000000),
-                        thumbColor: AppColors.chrome,
+                        thumbColor: chrome.surface,
                         overlayShape: SliderComponentShape.noOverlay,
                       ),
                       // Slider and the grip each own an OverlayPortal
@@ -506,6 +508,11 @@ class _Swatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // As the ink shows on the page: black is white on dark paper.
+    final shown = inkColor(
+      color.toARGB32(),
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -516,12 +523,12 @@ class _Swatch extends StatelessWidget {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(
-            color: selected ? color : Colors.transparent,
+            color: selected ? shown : Colors.transparent,
             width: 2,
           ),
         ),
         child: DecoratedBox(
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          decoration: BoxDecoration(color: shown, shape: BoxShape.circle),
         ),
       ),
     );
@@ -543,6 +550,7 @@ class _CustomColorButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = AppChrome.of(context);
     return Tooltip(
       message: 'Custom colour',
       child: GestureDetector(
@@ -568,8 +576,8 @@ class _CustomColorButton extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: color ?? AppColors.chrome,
-              border: Border.all(color: AppColors.chrome, width: 2),
+              color: color ?? chrome.surface,
+              border: Border.all(color: chrome.surface, width: 2),
             ),
             child: color == null
                 ? Icon(
@@ -598,6 +606,7 @@ class _EraserModeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = AppChrome.of(context);
     final (label, tip) = switch (mode) {
       EraserMode.stroke => ('Stroke', 'Erase whole strokes'),
       EraserMode.partial => ('Part', 'Erase only what you touch'),
@@ -611,7 +620,7 @@ class _EraserModeButton extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 2),
           padding: const EdgeInsets.symmetric(vertical: 5),
           decoration: BoxDecoration(
-            color: selected ? AppColors.ink : Colors.transparent,
+            color: selected ? chrome.text : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
@@ -620,7 +629,7 @@ class _EraserModeButton extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: selected ? AppColors.chrome : const Color(0xFF8E8E93),
+              color: selected ? chrome.surface : const Color(0xFF8E8E93),
             ),
           ),
         ),

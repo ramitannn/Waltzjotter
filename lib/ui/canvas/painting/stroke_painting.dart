@@ -17,15 +17,16 @@ typedef PageMap = ({double scale, double dx, double dy});
 /// Draws [s] in page coordinates (the canvas is already transformed to
 /// the page) as one smoothed, filled outline. [map] describes that same
 /// transform in device pixels. [tip] extends the stroke towards where the
-/// pen is heading.
+/// pen is heading. [dark] paints for dark paper (see [inkColor]).
 void paintStroke(
   Canvas canvas,
   Stroke s,
   PageMap map, {
   ({double x, double y})? tip,
+  bool dark = false,
 }) {
   final path = _outlinePath(s.outline(tip: tip));
-  final color = Color(s.color);
+  final color = inkColor(s.color, dark: dark);
   switch (s.brush) {
     case StrokeBrush.pen:
       canvas.drawPath(path, Paint()..color = color);
@@ -43,12 +44,13 @@ void paintStroke(
     case StrokeBrush.highlighter:
       // Multiply tints the paper and leaves dark ink dark. On the live
       // layer there is nothing under it to multiply, so it shows as a
-      // plain tint until committed.
+      // plain tint until committed. On dark paper multiply would vanish;
+      // screen tints it and leaves light ink light.
       canvas.drawPath(
         path,
         Paint()
           ..color = color.withValues(alpha: 0.45)
-          ..blendMode = BlendMode.multiply,
+          ..blendMode = dark ? BlendMode.screen : BlendMode.multiply,
       );
     case StrokeBrush.pencil:
       final alpha = 0.6 + 0.4 * s.averagePressure;
@@ -68,7 +70,7 @@ void paintStroke(
             ? (Paint()
                 ..color = pencilShade(
                   color,
-                  AppColors.canvas,
+                  dark ? AppColors.darkCanvas : AppColors.canvas,
                   s.averagePressure,
                 ))
             : (Paint()..shader = grain),
@@ -91,6 +93,15 @@ void paintStroke(
             : (Paint()..shader = grain),
       );
   }
+}
+
+/// How stored ink colour [argb] shows on the page. On [dark] paper,
+/// near-black ink shows near-white so it stays readable. The stored
+/// colour never changes, and export always paints on light paper.
+Color inkColor(int argb, {bool dark = false}) {
+  final c = Color(argb);
+  if (!dark || c.computeLuminance() > 0.05) return c;
+  return const Color(0xFFF2F2F7).withValues(alpha: c.a);
 }
 
 /// The grain shader set up for one draw, or null if unavailable.

@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:waltzjotter/ui/core/theme/app_theme.dart';
+import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 
 /// Custom colour picker: a saturation/brightness square over a hue strip.
 /// Reports every change while dragging, so the palette updates live.
@@ -52,9 +52,10 @@ class _ColorPickerPanelState extends State<ColorPickerPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = AppChrome.of(context);
     final hueColor = HSVColor.fromAHSV(1, _hsv.hue, 1, 1).toColor();
     return Material(
-      color: AppColors.chrome,
+      color: chrome.surface,
       elevation: 6,
       shadowColor: const Color(0x33000000),
       borderRadius: BorderRadius.circular(18),
@@ -86,7 +87,7 @@ class _ColorPickerPanelState extends State<ColorPickerPanel> {
                     decoration: BoxDecoration(
                       color: _hsv.toColor(),
                       shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.chromeBorder),
+                      border: Border.all(color: chrome.border),
                     ),
                   ),
                   const Spacer(),

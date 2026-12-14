@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/domain/models/library.dart';
 import 'package:waltzjotter/domain/models/library_search.dart';
+import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 import 'package:waltzjotter/ui/library/dialogs.dart';
 import 'package:waltzjotter/ui/library/page_screen.dart';
@@ -261,8 +262,9 @@ class _LibraryViewState extends State<LibraryView> {
   }
 
   Widget _sidebar(BuildContext context) {
+    final chrome = AppChrome.of(context);
     return Material(
-      color: AppColors.chrome,
+      color: chrome.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -464,10 +466,11 @@ class _PageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = AppChrome.of(context);
     final d = page.modified;
     return Card(
       clipBehavior: Clip.antiAlias,
-      color: AppColors.chrome,
+      color: chrome.surface,
       child: InkWell(
         onTap: onOpen,
         child: Column(
@@ -475,7 +478,8 @@ class _PageCard extends StatelessWidget {
           children: [
             Expanded(
               child: ColoredBox(
-                color: AppColors.canvas,
+                color:
+                    AppColors.canvas, // thumbnails are rendered on light paper
                 child: thumbnail.existsSync()
                     ? Padding(
                         padding: const EdgeInsets.all(8),
