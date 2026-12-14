@@ -301,6 +301,54 @@ void main() {
     expect([box.centreX, box.centreY], [450, 320]);
     await tester.pump(const Duration(milliseconds: 200));
   });
+
+  group('handwriting to text', () {
+    const channel = MethodChannel('waltzjotter/handwriting');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Future<PageContent> drawAndSelect(WidgetTester tester) async {
+      final page = PageContent();
+      await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+      await drawLine(tester);
+      await tester.tap(find.byTooltip('Lasso: select, move, delete'));
+      await tester.pump();
+      await lassoAroundLine(tester);
+      return page;
+    }
+
+    testWidgets('replaces the selected ink with recognised text', (
+      tester,
+    ) async {
+      List<Object?>? sent;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        sent = call.arguments as List<Object?>;
+        return 'hello world';
+      });
+      final page = await drawAndSelect(tester);
+      final color = (page.objects.single as Stroke).color;
+
+      await tester.tap(find.text('To text'));
+      await tester.pumpAndSettle();
+      expect(sent, hasLength(1)); // one stroke, as flat x, y, pressure, ms
+      expect((sent!.single! as List<double>).length % 4, 0);
+      final text = page.objects.single as TextBlock;
+      expect(text.text, 'hello world');
+      expect(text.color, color);
+      expect(text.box.x, lessThanOrEqualTo(100)); // where the ink was
+    });
+
+    testWidgets('keeps the ink when nothing is recognised', (tester) async {
+      messenger.setMockMethodCallHandler(channel, (call) async => '');
+      final page = await drawAndSelect(tester);
+      await tester.tap(find.text('To text'));
+      await tester.pump();
+      expect(page.objects.single, isA<Stroke>());
+      expect(find.textContaining('No handwriting recognised'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
 }
 
 /// Draws a horizontal line from (100, 200) to (300, 200) with the mouse.

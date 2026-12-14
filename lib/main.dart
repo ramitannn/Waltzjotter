@@ -5,6 +5,7 @@ import 'package:waltzjotter/app/waltzjotter_app.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/ui/canvas/painting/brush_shaders.dart';
 import 'package:waltzjotter/ui/dev/brush_sheet.dart';
+import 'package:waltzjotter/ui/dev/handwriting_check.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,4 +15,8 @@ Future<void> main() async {
     exit(0);
   }
   runApp(WaltzjotterApp(repository: LibraryRepository.appData()));
+  if (kHandwritingCheck) {
+    await runHandwritingCheck();
+    exit(0);
+  }
 }

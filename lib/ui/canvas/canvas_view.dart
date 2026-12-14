@@ -20,10 +20,12 @@ import 'package:flutter/gestures.dart'
         kMiddleMouseButton,
         kPrimaryButton;
 import 'package:flutter/scheduler.dart' show Ticker;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show LogicalKeyboardKey, MissingPluginException, PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
+import 'package:waltzjotter/data/services/handwriting.dart';
 import 'package:waltzjotter/domain/geometry/box.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
 import 'package:waltzjotter/domain/geometry/ruler.dart';
@@ -713,6 +715,57 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     }
   }
 
+  // Handwriting to text.
+
+  /// Recognises the selected handwriting and replaces it with a text
+  /// block in the same place and colour, sized like the writing.
+  Future<void> _convertToText() async {
+    final selection = _ink.selected;
+    final strokes = selection.whereType<Stroke>().toList();
+    if (strokes.isEmpty) return;
+    final String text;
+    try {
+      text = (await Handwriting.recognize(strokes)).trim();
+    } on PlatformException catch (e) {
+      _tell('Handwriting could not be read: ${e.message}');
+      return;
+    } on MissingPluginException {
+      _tell('Handwriting recognition is not available here.');
+      return;
+    }
+    // The user moved on while it was recognising.
+    if (!mounted || !identical(_ink.selected, selection)) return;
+    if (text.isEmpty) {
+      _tell(
+        'No handwriting recognised. Is a Windows handwriting language '
+        'installed?',
+      );
+      return;
+    }
+    var b = strokes.first.bounds;
+    for (final s in strokes.skip(1)) {
+      b = b.union(s.bounds);
+    }
+    final lines = text.split('\n').length;
+    final fontSize = (b.height / lines * 0.6).clamp(8.0, 200.0);
+    _ink.replaceWith(
+      strokes,
+      fitText(
+        TextBlock(
+          box: Box(
+            x: b.left,
+            y: b.top,
+            width: math.max(b.width, fontSize * 4),
+            height: b.height,
+          ),
+          text: text,
+          color: strokes.first.color,
+          fontSize: fontSize,
+        ),
+      ),
+    );
+  }
+
   // Text editing.
 
   final _editText = TextEditingController();
@@ -927,6 +980,32 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                       ),
                     ),
                   ),
+              if (_ink.selected.any((o) => o is Stroke))
+                InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => unawaited(_convertToText()),
+                  child: const Padding(
+                    padding: EdgeInsets.fromLTRB(14, 8, 4, 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.text_fields,
+                          size: 18,
+                          color: AppColors.chrome,
+                        ),
+                        SizedBox(width: 6),
+                        Text(
+                          'To text',
+                          style: TextStyle(
+                            color: AppColors.chrome,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               InkWell(
                 customBorder: const StadiumBorder(),
                 onTap: _ink.deleteSelection,

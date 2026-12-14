@@ -265,4 +265,21 @@ void main() {
       expect(ink.page.objects, [below, n]);
     });
   });
+
+  test('replaceWith swaps strokes for one object in one undo step', () {
+    final ink = InkBuffer();
+    final a = draw(ink, 0);
+    final b = draw(ink, 20);
+    final text = TextBlock(
+      box: const Box(x: 0, y: 0, width: 100, height: 20),
+      text: 'hi',
+    );
+    ink
+      ..select([a, b])
+      ..replaceWith([a, b], text);
+    expect(ink.page.objects, [text]);
+    expect(ink.selected, [text]);
+    ink.undo();
+    expect(ink.page.objects, [a, b]);
+  });
 }

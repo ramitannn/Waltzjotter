@@ -163,6 +163,20 @@ class InkBuffer extends ChangeNotifier {
     selectionBounds.value = copies == null ? _selectionBounds()?.rect : null;
   }
 
+  /// Replaces the selected [objects] with [result] on top, as one undo
+  /// step, and selects it. Used to turn handwriting into text.
+  void replaceWith(List<CanvasObject> objects, CanvasObject result) {
+    _setSelection(const [], retake: false);
+    final remove = EditPage.remove(page, objects).ops;
+    _execute(
+      EditPage(page, [
+        ...remove,
+        PageOp.insert(page.objects.length - remove.length, result),
+      ]),
+    );
+    _setSelection([result]);
+  }
+
   /// Swaps each selected object for its counterpart in [copies], undoably,
   /// and selects the copies.
   void replaceSelection(List<CanvasObject> copies) {

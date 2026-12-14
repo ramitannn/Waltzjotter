@@ -4,11 +4,11 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 ## Where we are
 
-- **Current step:** step 8, search done and committed. Next: the next step 8 item (user picks: dark mode, shape snapping, handwriting to text, sync).
+- **Current step:** step 8, handwriting to text done and committed. Next: the next step 8 item (shape snapping recommended, then dark mode; sync is out of scope for v1).
 - **Last session:** 2026-12-14.
-- **State:** `flutter analyze` clean, `flutter test` passes (150 tests). Windows release build succeeds. Working tree clean.
-- **Git:** branch `main`, remote `origin` = https://github.com/ramitannn/Waltzjotter.git (added 2026-12-12, not pushed yet: the user runs `git push -u origin main`). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, `acb7e30` step 2 (pen engine, partial eraser, barrel button, lasso), `42ba741` step 3 (document model, commands, page codec), `2335399` step 4 (brushes, palette, colour picker, accessibility crash fix).
-- **What runs today:** `lib/ui/library/library_view.dart` is the home screen: notebook switcher and sections in a sidebar, a grid of the section's pages. Opening a page shows `PageScreen` (`lib/ui/library/page_screen.dart`): the canvas plus a header with back, rename and Export as PDF. Pages autosave to `%APPDATA%\Waltzjotter` 1 s after the last edit. The top bar has an Insert menu (sticky note, text, rectangle, ellipse, line, arrow, picture), the ruler, and the tune menu. Ctrl+V pastes a picture; pictures can be dropped from Explorer. The select (lasso) tool picks objects by press or loop, drags them, resizes from the bottom-right handle, rotates from the knob above, and a tap on a selected note or text edits it. The canvas also has pen, marker, highlighter, pencil and crayon, stroke and partial eraser, lasso, swatches plus a custom colour picker, per-tool colour and thickness, pressure curve and barrel button (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (in the dockable palette, Ctrl+Z / Ctrl+Y). The pen spike is deleted; `lib/ui/dev/` keeps only the profiling and brush sheet tools.
+- **State:** `flutter analyze` clean, `flutter test` passes (155 tests). Windows release build succeeds. 
+- **Git:** branch `main`, remote `origin` = https://github.com/ramitannn/Waltzjotter.git. `origin/main` is at `8391403`; `1294cd4` (search) and `3ae41a8` (handwriting) are committed but not pushed. The user pushes (`git push`). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, `acb7e30` step 2 (pen engine, partial eraser, barrel button, lasso), `42ba741` step 3 (document model, commands, page codec), `2335399` step 4 (brushes, palette, colour picker, accessibility crash fix), `4cb25ed` steps 4b and 5 (ruler, plain-file library, autosave, PDF), `645dead` step 6 (canvas objects), `8391403` step 7 (backup, thumbnails), `1294cd4` search, `3ae41a8` handwriting.
+- **What runs today:** `lib/ui/library/library_view.dart` is the home screen: notebook switcher, search box (Ctrl+F) and sections in a sidebar, Back up library and Restore from backup at its foot, and a grid of the section's pages with thumbnails (search results replace the grid while a query is typed). Opening a page shows `PageScreen` (`lib/ui/library/page_screen.dart`): the canvas plus a header with back, rename and Export as PDF. Pages autosave to `%APPDATA%\Waltzjotter` 1 s after the last edit. The top bar has an Insert menu (sticky note, text, rectangle, ellipse, line, arrow, picture), the ruler, and the tune menu. Ctrl+V pastes a picture; pictures can be dropped from Explorer. The select (lasso) tool picks objects by press or loop, drags them, resizes from the bottom-right handle, rotates from the knob above, and a tap on a selected note or text edits it. A selection containing ink offers To text on its pill (Windows handwriting recognition). The canvas also has pen, marker, highlighter, pencil and crayon, stroke and partial eraser, lasso, swatches plus a custom colour picker, per-tool colour and thickness, pressure curve and barrel button (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (in the dockable palette, Ctrl+Z / Ctrl+Y). The pen spike is deleted; `lib/ui/dev/` keeps the profiling, brush sheet and handwriting check tools.
 
 ## Project in one paragraph
 
@@ -33,14 +33,14 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Tiles deferred; keep the single `InkRaster` | Measured on 5,000 strokes: steady state well inside budget (p90 4.1 ms); only 1.6% of frames slow, all retakes during continuous 60%-350% zoom swings. Tiles that survive zoom need multi-resolution levels (map-style), a large change for that margin. Revisit if real pages hitch. |
 | Partial eraser cuts at the centre line widened by the stroke's average half width | Cut ends land on the eraser rim; a round cap then fills to the rim. Pieces keep the parent's pencil shade. |
 | Mouse wheel zooms to the cursor; middle-drag pans | Plan called for wheel zoom. Trackpad two-finger scroll still pans. |
-| Page blob: versioned binary, strokes as raw f32 samples (16 bytes each, time channel kept), other objects as JSON | Raw floats are exact and decode with one copy. About 1.2 MB for a dense 500-stroke page; fine for a SQLite blob. If pages grow large, v2 can delta-encode and quantise samples (roughly 3-4x smaller). Format is free to change until step 5 starts saving. |
+| Page blob: versioned binary, strokes as raw f32 samples (16 bytes each, time channel kept), other objects as JSON | Raw floats are exact and decode with one copy. About 1.2 MB for a dense 500-stroke page. If pages grow large, v2 can delta-encode and quantise samples (roughly 3-4x smaller). Pages are saved since step 5: any layout change must bump `PageCodec.version` and keep reading v1. |
 | No object ids yet | Undo and selection use object identity. Add ids when something needs stable references (sync, links, thumbnails per object). |
 | `translate` mutates in place; restyle and transform swap in copies | Drags stay cheap and selections keep their objects. Copies make undo exact with no float drift. Copies must never share sample buffers with the original. |
-| Brush shaders take a page-to-device map (`PageMap`) so grain is fixed to the page; grain size follows the stroke's `unit` (zoom when drawn) | Grain never swims during pan or after a raster retake, and looks the same size as when written. |
+| Brush shaders take a page-to-device map (`PageMap`) so grain is fixed to the page; grain size is in page units (since brush widths became page units) | Grain never swims during pan or after a raster retake, and a stroke looks the same whatever zoom it was written at. |
 | Highlighter multiply only applies once committed | The live layer is its own transparent layer, so a highlighter in progress shows as a plain tint and darkens nothing until it lands in the raster. Fix later only if it bothers the user (would need drawing the live highlighter into the committed layer). |
 | Shaders load before `runApp`; painting falls back to flat fills if one is missing | Widget tests never load shaders, and a driver that cannot compile one still gets usable ink. |
-| Storage is plain files, no database (user's choice, 2026-12-14): `library.json` index plus `pages/<id>.wjp` blobs under `%APPDATA%\Waltzjotter` | No package, no codegen. Writes go to `.tmp` then rename, so a crash never half-writes a file; files that fail to parse are renamed `.corrupt-<ms>`, never overwritten. Sync IO on the UI thread: fine at current page sizes. Search (step 8) will need its own index or a scan. |
-| PDF export is hand-written (`PdfWriter`), one page per canvas page, the ink rendered as one image (3 px per unit, max 6000 px side), cropped to the ink | No package. Keeps every brush look (grain, blur, multiply). Trade-off: not vector, no text layer. Saved to `Documents\Waltzjotter\<title>.pdf` (no save dialog: that needs the `file_selector` package) |
+| Storage is plain files, no database (user's choice, 2026-12-14): `library.json` index plus `pages/<id>.wjp` blobs under `%APPDATA%\Waltzjotter` | No package, no codegen. Writes go to `.tmp` then rename, so a crash never half-writes a file; files that fail to parse are renamed `.corrupt-<ms>`, never overwritten. Sync IO on the UI thread: fine at current page sizes. Search keeps each page's typed text in the index (see below). |
+| PDF export is hand-written (`PdfWriter`), one page per canvas page, rendered as one image (3 px per unit, max 6000 px side) cropped to the content, saved where the user picks (Save As dialog via `file_selector`) | No PDF package. Keeps every brush look (grain, blur, multiply). Trade-off: not vector, no text layer, one canvas page per export |
 | Ruler is screen-fixed (stays put while the page pans and zooms); touch or left mouse on it moves it, two fingers turn it, angle snaps to 15 degree steps within 2 degrees | Freeform/Apple Notes behaviour. Pen on or within 24 px of an edge draws straight along it, ink offset by half its width so it sits beside the edge. Mouse cannot turn it |
 | Packages for pictures: `file_selector` (picker, and the PDF Save As dialog), `pasteboard` (Ctrl+V picture), `desktop_drop` (drop files) | User approved 2026-12-14. `desktop_drop` resolved to 0.8.4, not 0.9.x (a dependency constraint): its API is `DropTarget(onDragDone:)`. `pasteboard` gives BMP on Windows, so pasted pictures are re-encoded to PNG before saving |
 | Pictures are stored once under `images/<id>.<ext>` and decoded into the static `CanvasImages` cache (cleared when a page closes) | Pages stay small. An image that is not decoded yet paints as a grey box and the raster retakes when it arrives. No clean-up of pictures no page uses yet |
@@ -48,7 +48,9 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Resize: one boxed object resizes its own box (pictures keep their aspect, text and lines change width only); anything else scales uniformly. Rotate turns about the frame centre. Both commit as one `EditPage.replace` | `Similarity` stays uniform, so strokes keep their look. No angle snapping on object rotation yet |
 | Backup is one `.wjbackup` file (own format: named files, gzipped; `BackupCodec`), no package. Import adds the backup's notebooks beside the current ones with fresh ids | Never overwrites anything, so a wrong file or a second import costs a duplicate, not data. Everything is validated (index, every page blob, picture formats) before anything is written. Built in memory and on the UI thread: fine for a personal library, stream it if it grows large |
 | Thumbnails render on the main isolate when the page's back button is pressed (only if edited or missing), 480 px max, stored as `thumbs/<id>.png` | Pushback on the plan: Flutter cannot draw (PictureRecorder, toImage) in a background isolate. The render is small and PNG encoding runs in the engine off the UI thread. Pages left by closing the app keep their old preview until next opened and left |
-| Search reads only `library.json`: each page's typed text (`PageContent.searchText`: text blocks and sticky notes) is stored there on every save. Pages saved before search are read once on the first search (`fillSearchText`) | In-memory and instant, never opens ink-heavy page files. Handwriting is not searchable until handwriting-to-text. Every word must match (title or text, any case); title hits first |
+| Search reads only `library.json`: each page's typed text (`PageContent.searchText`: text blocks and sticky notes) is stored there on every save. Pages saved before search are read once on the first search (`fillSearchText`) | In-memory and instant, never opens ink-heavy page files. Handwriting is not searchable (it is only converted on request). Every word must match (title or text, any case); title hits first |
+| Handwriting recognition is Windows' `InkAnalyzer` (user's choice over the Tablet PC API and cloud OCR), called from native C++/WinRT in `windows/runner/handwriting.cpp` over the `waltzjotter/handwriting` method channel. No package | Offline and free; uses the handwriting languages installed in Windows. A spike (`WJ_HANDWRITING_CHECK`) proved it runs in this Win32 app. Analysis runs on a worker thread (MTA) because WinRT must not block the UI thread; the reply is posted back to the window as `WM_APP + 0x57`. The runner now builds as C++20 (C++/WinRT coroutines). Strokes are sent at the size they were written on screen, as x, y, pressure, ms per point; every stroke is marked Writing |
+| Handwriting is converted only on request: select ink, "To text" on the pill. The text block takes the ink's place, colour and roughly its size, in one undo step | User's choice; handwriting is not indexed for search |
 | Material comes from `package:material_ui` | Flutter 3.50 split Material into its own package. Do not import `package:flutter/material.dart`. |
 
 ## Conventions
@@ -189,10 +191,29 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 ### Step 8: later
 - [x] Search (titles and typed text; sidebar box, Ctrl+F, Esc clears, results across all notebooks)
 - [x] User check and commit for search
-- [ ] Handwriting-to-text (Windows ink recognition)
+- [x] Handwriting-to-text (Windows InkAnalyzer, native; select ink, To text)
+- [x] Accuracy: every stroke marked Writing (`SetStrokeDataKind`), point timestamps sent (fixed 150 ms gap between strokes), points smoothed like the drawn ink (`Handwriting.screenPoints`). If it degrades, the next option is cloud OCR (needs approval: online, paid, notes leave the device)
+- [x] User check on the Spin 3: real handwriting reads well
+- [x] Commit handwriting
 - [ ] Shape snapping
 - [ ] Dark mode
 - [ ] Sync
+
+## Known gaps
+
+Built on purpose without these; pick them up when the user asks.
+
+- Shapes have no fill, and text and shapes cannot be recoloured after inserting (they take the current ink colour). Only sticky notes recolour, from the selection pill.
+- Object rotation does not snap to angles (the ruler does).
+- Ink written on a sticky note does not move with the note.
+- Touch only pans and zooms; it cannot select objects or move the selection.
+- Pictures no page uses any more stay in `images/` (no clean-up).
+- No page list inside the canvas; go back to the library to switch pages.
+- PDF export is one page at a time; no section or notebook export.
+- Restoring a backup always adds copies; there is no "replace my library" option.
+- A page left by closing the app keeps its old thumbnail until next opened and left with the back button.
+- Library search highlights nothing in the results.
+- The handwriting language is whatever Windows uses by default; there is no picker.
 
 ## Spike results
 
@@ -205,7 +226,7 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 | Eraser end | Works, reported as `invertedStylus` |
 | Pen hover | Reported as `stylus` and `invertedStylus` (plus `mouse` emulation after lift) |
 | Hover distance | Not reported (always 0) |
-| Buttons | 0x7 seen across all devices; barrel bit not isolated yet |
+| Buttons | 0x7 seen across all devices; any stylus bit other than tip contact is treated as the barrel button (works) |
 | Tilt and orientation | Not reported (always 0); AES 1.0 limit |
 | Events/s while down | About 150 peak |
 | Palm touches | Draw strokes, so palm rejection is needed |
@@ -224,9 +245,14 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - Every child of the canvas view's root `Stack` must be `Positioned`. A non-positioned child (even a zero-size placeholder) sizes the Stack and collapsed the canvas to 0x0 once.
 - The plan file lives outside the repo at `C:\Users\ralph\.claude\plans\hello-let-us-plan-serene-shamir.md`. This handoff is the in-repo source of truth.
 - Run `dart format lib test` before analysing; the lints require trailing commas.
+- Canvas keyboard shortcuts (`CallbackShortcuts` in `CanvasView`) sit nearer a focused `TextField` than Flutter's text-editing shortcuts, so they would swallow Backspace, Ctrl+Z and Ctrl+V. They are switched off while an object is being edited; keep it that way for any new text field on the canvas.
+- Anything floating near the selection (the pill) must stay clear of the frame handles, or it swallows the press on them (`_selectionActions` places it above the rotate knob).
+- Scripted edits from bash: heredocs can eat backslashes, so `'\n'` in Dart source has arrived as a real newline twice. Check files after scripted edits that contain escapes, or use the editor tool.
 - `flutter build windows` can fail with `C1083: Cannot open source file ... cpp_client_wrapper\core_implementations.cc` after `windows/flutter/ephemeral` is regenerated (e.g. by `flutter test` or a pub get). The first build copies the wrapper sources too late; run the build again and it succeeds. Our CMake is the stock template, so this is a Flutter tooling race, not our config. `LNK1104` on `waltzjotter.exe` means an instance is still running; build `--profile` instead (separate output folder) if you need to keep it open.
+- Checking handwriting recognition without the pen: `flutter build windows --profile --dart-define=WJ_HANDWRITING_CHECK=true`, run the exe (it exits by itself), then read `%TEMP%\waltzjotter_handwriting.txt` (`ok: "..."` or the error).
 - Checking brush looks without the device: `flutter build windows --profile --dart-define=WJ_BRUSH_SHEET=true`, run the exe (it exits by itself), then open `%TEMP%\waltzjotter_brushes.png`.
 - Release builds crashing with `0xc0000005` in `flutter_windows.dll` (Event Viewer, Application log, ID 1000): symbolise the fault offset with `flutter_windows.dll.pdb` from `<flutter>/bin/cache/artifacts/engine/windows-x64-release/` via dbghelp. One cause so far: two OverlayPortal owners (Tooltip, Slider value indicator) merging into one semantics node, which orphans an overlay node in traversal order and crashes the engine's accessibility bridge (`CreateRemoveReparentedNodesUpdate`) on a later click. Only shows when Windows accessibility is active, so not in every run. A tooltip on a widget with no tap action, or a Slider, needs `Semantics(container: true)`; `test/ui/semantics_tree_test.dart` checks for orphans. A debug-run log line `Failed to update ui::AXTree ... will not be in the tree` is the early warning.
+- A "disconnect" during handwriting tests on 2026-12-14 was explorer.exe restarting (Application log, Winlogon ID 1002 "The shell stopped unexpectedly"), not the app: no waltzjotter crash was logged and the debug self-check did not repeat it. No dump, cause unknown; went away by itself. If it returns, test To text on mouse-drawn ink to split InkAnalyzer from Windows pen features, and ask before enabling `LocalDumps` for explorer.exe.
 - Profiling without hands on the device: `flutter build windows --profile --dart-define=WJ_SYNTHETIC_STROKES=500 --dart-define=WJ_AUTO_CAMERA=true`, then open any page: it loads 500 strokes and pans/zooms for 20 s, then stops. Synthetic pages never autosave, so the real page is untouched. Read memory with `Get-Process waltzjotter` (PrivateMemorySize64). Task Manager's figure includes GPU driver pools.
 
 ## Session log
@@ -254,3 +280,9 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - **2026-12-14 (later):** User check of step 7 passed; committed.
 - **2026-12-14 (later):** Step 8, search: page text stored in the index on save, backfilled once for older pages; sidebar search box (Ctrl+F) with results across notebooks and snippets. 150 tests pass, release build OK. Next: user check, commit.
 - **2026-12-14 (later):** Search committed.
+- **2026-12-14 (later):** Handwriting to text. User chose Windows InkAnalyzer and convert-on-request. Native C++/WinRT channel in the runner (worker thread, reply via window message, runner raised to C++20); spike confirmed it runs in the desktop app (synthetic loop read as "o"). Selection pill gains To text: ink becomes a text block in place, one undo step. 153 tests pass (recogniser mocked), release build OK. Next: Spin 3 check with real writing, commit.
+- **2026-12-14 (later):** User: handwriting recognition is not accurate enough. Proposed fixes recorded in the step 8 checklist (writing stroke kind, timestamps, then smoothed points). Rewrote this handoff to current state: git status, what runs, stale decisions (page format now persisted, grain in page units, PDF Save As, search index), Known gaps section, new gotchas.
+- **2026-12-14 (later):** Handwriting accuracy fixes 1 and 2: `SetStrokeDataKind(Writing)` on every stroke, and point timestamps plus stroke start and duration from the time channel (fixed 150 ms between strokes). Self-check now reads "10" for the synthetic "lo" (was "o"). 153 tests pass, release build OK. Next: Spin 3 retest, commit.
+- **2026-12-14 (later):** User reported a crash during To text and Ctrl+Z trouble. The crash was the Windows shell restarting, not the app (see Gotchas); user says it is fine now. Ctrl+Z code reviewed, no fault found; symptom never described, so nothing changed. Suspect if it returns: canvas loses keyboard focus and a canvas press does not take it back.
+- **2026-12-14 (later):** Handwriting accuracy fix 3: points sent to InkAnalyzer are smoothed like the drawn ink (`Handwriting.screenPoints`, tested). Self-check still "10" (its synthetic strokes are already smooth, so it cannot show the gain). The only saved page is empty, so no real ink to measure offline. 155 tests pass. Next: user writes several lines on the Spin 3 and tries To text.
+- **2026-12-14 (later):** User verified handwriting accuracy on the Spin 3 with fix 3 in the release build. Accuracy notes in step 8 shortened. Committed. Next: user pushes; shape snapping.
