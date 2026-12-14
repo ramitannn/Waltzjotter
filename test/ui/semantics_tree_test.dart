@@ -1,7 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:waltzjotter/app/waltzjotter_app.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/ui/canvas/canvas_view.dart';
 
 /// Ids of semantics nodes that no node lists as a child in traversal order.
 ///
@@ -48,7 +49,7 @@ void main() {
     tester.view.physicalSize = const Size(1264, 681);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const WaltzjotterApp());
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     await tester.pumpAndSettle();
   }
 
@@ -87,6 +88,8 @@ void main() {
       'Lasso: select, move, delete',
       'Pen',
       'Custom colour',
+      'Ruler',
+      'Hide ruler',
       'Drag to move the palette',
     ]) {
       await hoverAndTap(tester, tip);

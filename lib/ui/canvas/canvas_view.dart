@@ -18,7 +18,9 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
+import 'package:waltzjotter/domain/geometry/ruler.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
+import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/ui/canvas/ink_buffer.dart';
 import 'package:waltzjotter/ui/canvas/input/pen_proximity.dart';
 import 'package:waltzjotter/ui/canvas/live_ink.dart';
@@ -36,15 +38,26 @@ import 'package:waltzjotter/ui/palette/tool_palette.dart';
 /// Input routing: stylus draws, the pen's eraser end erases, touch pans and
 /// pinch-zooms (ignored while the pen is near), trackpad pans and pinches,
 /// mouse wheel zooms to the cursor, middle-drag pans, left mouse draws.
+/// With the ruler shown, touch or mouse on it moves and turns it, and
+/// strokes started near an edge draw straight along it.
 class CanvasView extends StatefulWidget {
-  const CanvasView({super.key});
+  const CanvasView({super.key, this.page, this.onEdited, this.header});
+
+  /// The page to edit; a new empty one when null.
+  final PageContent? page;
+
+  /// Called after every edit, undo and redo.
+  final VoidCallback? onEdited;
+
+  /// Shown top left, e.g. a back button and the page title.
+  final Widget? header;
 
   @override
   State<CanvasView> createState() => _CanvasViewState();
 }
 
 class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
-  final _ink = InkBuffer();
+  late final _ink = InkBuffer(page: widget.page);
   final _camera = ValueNotifier<Camera>(const Camera());
   final _pen = PenProximity();
 
@@ -91,7 +104,11 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     _camera.addListener(_onCameraChanged);
     if (kSyntheticStrokes > 0) _ink.load(syntheticStrokes(kSyntheticStrokes));
     if (kAutoCamera) _startAutoCamera();
+    // Profiling strokes must never be saved into a real page.
+    if (kSyntheticStrokes == 0) _ink.revision.addListener(_onEdited);
   }
+
+  void _onEdited() => widget.onEdited?.call();
 
   /// Profiling only: pans in a slow circle and zooms between about 60% and
   /// 350% once per frame for 20 s, then writes frame stats.
@@ -129,6 +146,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     _autoCamera?.dispose();
     _wheelTicker.dispose();
     _camera.dispose();
+    _ruler.dispose();
     _ink.dispose();
     super.dispose();
   }
@@ -192,6 +210,92 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     _camera.value = _cam.zoomTo(_viewport.width / 2, _viewport.height / 2, 1);
   }
 
+  // Ruler.
+
+  /// Screen-fixed ruler, or null when hidden.
+  final _ruler = ValueNotifier<Ruler?>(null);
+
+  /// Pointers (touch or mouse) dragging the ruler, and where the current
+  /// drag started: the ruler then and those pointers' positions then.
+  final Map<int, Offset> _rulerPointers = {};
+  Map<int, Offset> _rulerDragFrom = const {};
+  Ruler? _rulerAtDragStart;
+
+  /// Screen pixels outside an edge where a stroke still snaps to it.
+  static const double _snapReach = 24;
+
+  /// Edge the stroke in progress snaps to, and half its width in pixels.
+  int? _snapEdge;
+  double _snapGap = 0;
+
+  void _toggleRuler() {
+    _rulerPointers.clear();
+    _ruler.value = _ruler.value == null
+        ? Ruler(x: _viewport.width / 2, y: _viewport.height / 2)
+        : null;
+    setState(() {});
+  }
+
+  /// Handles [e] if it moves the ruler: a touch or left mouse press on it,
+  /// or a second touch while one already holds it.
+  bool _onRulerPointer(PointerEvent e) {
+    final r = _ruler.value;
+    final p = e.localPosition;
+    if (e is PointerDownEvent) {
+      if (r == null) return false;
+      if (_rulerPointers.isEmpty && !r.contains(p.dx, p.dy)) return false;
+      if (_rulerPointers.length < 2) {
+        _rulerPointers[e.pointer] = p;
+        _restartRulerDrag();
+      }
+      return true;
+    }
+    if (!_rulerPointers.containsKey(e.pointer)) return false;
+    if (e is PointerMoveEvent) {
+      _rulerPointers[e.pointer] = p;
+      _dragRuler();
+    } else if (e is PointerUpEvent || e is PointerCancelEvent) {
+      _rulerPointers.remove(e.pointer);
+      _restartRulerDrag();
+    }
+    return true;
+  }
+
+  void _restartRulerDrag() {
+    _rulerAtDragStart = _ruler.value;
+    _rulerDragFrom = Map.of(_rulerPointers);
+  }
+
+  /// One pointer moves the ruler; two also turn it.
+  void _dragRuler() {
+    final start = _rulerAtDragStart;
+    if (start == null || _rulerPointers.isEmpty) return;
+    final ids = _rulerPointers.keys.toList();
+    Offset mid(Map<int, Offset> m) =>
+        ids.length == 1 ? m[ids[0]]! : (m[ids[0]]! + m[ids[1]]!) / 2;
+    final from = mid(_rulerDragFrom);
+    final to = mid(_rulerPointers);
+    final turn = ids.length == 1
+        ? 0.0
+        : (_rulerPointers[ids[1]]! - _rulerPointers[ids[0]]!).direction -
+              (_rulerDragFrom[ids[1]]! - _rulerDragFrom[ids[0]]!).direction;
+    _ruler.value = start.transformed(
+      (x: from.dx, y: from.dy),
+      (x: to.dx, y: to.dy),
+      turn,
+    );
+  }
+
+  /// Where a drawing pointer at [screen] puts ink: on the ruler edge the
+  /// stroke started near, if any.
+  Offset _inkPoint(Offset screen) {
+    final r = _ruler.value;
+    final edge = _snapEdge;
+    if (r == null || edge == null) return _toPage(screen);
+    final p = r.snap(screen.dx, screen.dy, edge, _snapGap);
+    return _toPage(Offset(p.x, p.y));
+  }
+
   // Pointer routing.
 
   void _onPointer(PointerEvent e) {
@@ -227,6 +331,13 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     // this mouse is already mid-action.
     final busy = e.pointer == _inkPointer || e.pointer == _dragPointer;
     if (!busy && _pen.isNear(e.timeStamp)) return;
+    final pressOnRuler =
+        e is PointerDownEvent && (e.buttons & kPrimaryButton) != 0;
+    if ((pressOnRuler || e is! PointerDownEvent) &&
+        e.pointer != _inkPointer &&
+        _onRulerPointer(e)) {
+      return;
+    }
 
     if (e is PointerDownEvent && (e.buttons & kMiddleMouseButton) != 0) {
       _dragPointer = e.pointer;
@@ -274,7 +385,8 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     // A gesture keeps the tool it started with, even if the barrel button
     // is released halfway.
     final tool = e.pointer == _inkPointer ? _gestureTool : _toolFor(e);
-    // Thickness is in screen pixels, so zooming in lets you write finer.
+    // Brush thickness is in page units, so ink is the same size at any
+    // zoom. The eraser stays screen-sized, like its cursor.
     final eraserRadius = _settings.thicknessOf(InkTool.eraser) / 2;
     final range = e.pressureMax - e.pressureMin;
     // Devices without pressure (mouse) report a constant; skip the curve.
@@ -306,15 +418,20 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
             InkTool.pencil ||
             InkTool.crayon:
           final w = InkWidths.forTool(tool, _settings.thicknessOf(tool));
+          final at = e.localPosition;
+          _snapEdge = _ruler.value?.edgeNear(at.dx, at.dy, _snapReach);
+          _snapGap = w.max * cam.scale / 2;
           _ink.begin(
             Stroke(
               brush: tool.brush!,
               color: _settings.colorOf(tool).toARGB32(),
-              minWidth: w.min / cam.scale,
-              maxWidth: w.max / cam.scale,
+              minWidth: w.min,
+              maxWidth: w.max,
+              // Screen-pixel tolerances (smoothing, prediction) still
+              // follow the zoom.
               unit: 1 / cam.scale,
             ),
-            page,
+            _inkPoint(at),
             pressure,
             e.timeStamp,
           );
@@ -349,7 +466,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
             InkTool.pencil ||
             InkTool.crayon:
           if (e is PointerMoveEvent) {
-            _ink.extend(page, pressure, e.timeStamp);
+            _ink.extend(_inkPoint(e.localPosition), pressure, e.timeStamp);
           } else if (ended) {
             _ink.commit();
           }
@@ -374,9 +491,11 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     if (e is PointerDownEvent) {
       // Palm rejection: touch never draws, and is ignored near the pen.
       if (_pen.isNear(e.timeStamp) || _inkPointer != null) return;
+      if (_touches.isEmpty && _onRulerPointer(e)) return;
       _touches[e.pointer] = e.localPosition;
       return;
     }
+    if (_onRulerPointer(e)) return;
     if (!_touches.containsKey(e.pointer)) return;
     if (e is PointerMoveEvent) {
       final before = _touchGesture();
@@ -549,6 +668,9 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                           painter: _LivePainter(_ink, _camera, _pixelRatio),
                         ),
                       ),
+                      RepaintBoundary(
+                        child: CustomPaint(painter: _RulerPainter(_ruler)),
+                      ),
                     ],
                   ),
                 ),
@@ -600,8 +722,12 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                   ink: _ink,
                   settings: _settings,
                   onSettings: _onSettings,
+                  rulerShown: _ruler.value != null,
+                  onToggleRuler: _toggleRuler,
                 ),
               ),
+              if (widget.header != null)
+                Positioned(left: 16, top: 16, child: widget.header!),
               Positioned(
                 left: 16,
                 bottom: 16,
@@ -624,16 +750,26 @@ class _TopBar extends StatelessWidget {
     required this.ink,
     required this.settings,
     required this.onSettings,
+    required this.rulerShown,
+    required this.onToggleRuler,
   });
 
   final InkBuffer ink;
   final ToolSettings settings;
   final ValueChanged<ToolSettings> onSettings;
+  final bool rulerShown;
+  final VoidCallback onToggleRuler;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
+        IconButton(
+          tooltip: rulerShown ? 'Hide ruler' : 'Ruler',
+          isSelected: rulerShown,
+          icon: const Icon(Icons.straighten),
+          onPressed: onToggleRuler,
+        ),
         PopupMenuButton<ToolSettings>(
           tooltip: 'Pen settings',
           icon: const Icon(Icons.tune),
@@ -814,4 +950,73 @@ class _LivePainter extends CustomPainter {
   @override
   bool shouldRepaint(_LivePainter old) =>
       old.ink != ink || old.camera != camera || old.dpr != dpr;
+}
+
+/// The ruler: a translucent bar with ticks along both edges and its angle
+/// in the middle.
+class _RulerPainter extends CustomPainter {
+  _RulerPainter(this.ruler) : super(repaint: ruler);
+
+  final ValueNotifier<Ruler?> ruler;
+
+  static final _body = Paint()..color = const Color(0xD9EDEDEA);
+  static final _line = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1
+    ..color = const Color(0x66000000);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = ruler.value;
+    if (r == null) return;
+    const half = Ruler.length / 2;
+    const edge = Ruler.width / 2;
+    final ticks = Path();
+    for (var d = -half; d <= half; d += 10) {
+      final long = d % 50 == 0 ? 12.0 : 6.0;
+      ticks
+        ..moveTo(d, -edge)
+        ..lineTo(d, -edge + long)
+        ..moveTo(d, edge)
+        ..lineTo(d, edge - long);
+    }
+    final label = TextPainter(
+      text: TextSpan(
+        text: '${r.degrees}°',
+        style: const TextStyle(
+          color: AppColors.ink,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    canvas
+      ..save()
+      ..translate(r.x, r.y)
+      ..rotate(r.angle)
+      ..drawRect(
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: Ruler.length,
+          height: Ruler.width,
+        ),
+        _body,
+      )
+      ..drawRect(
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: Ruler.length,
+          height: Ruler.width,
+        ),
+        _line,
+      )
+      ..drawPath(ticks, _line);
+    label.paint(canvas, Offset(-label.width / 2, -label.height / 2));
+    label.dispose();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_RulerPainter old) => old.ruler != ruler;
 }

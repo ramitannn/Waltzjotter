@@ -4,11 +4,11 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 ## Where we are
 
-- **Current step:** step 4 built (palette, five brushes, grain shader, colour picker), not committed. Next: user check on the Spin 3, commit, then step 4b (ruler).
-- **Last session:** 2026-12-11.
-- **State:** `flutter analyze` clean, `flutter test` passes (104 tests). Windows release build succeeds. Step 4 uncommitted.
-- **Git:** branch `main`, local only (no remote). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, then step 2 (pen engine, partial eraser, barrel button, lasso), then step 3 (document model, commands, page codec) as the latest commit.
-- **What runs today:** `lib/ui/canvas/canvas_view.dart` is the home screen: a single unsaved page with pen, pencil, stroke and partial eraser, six colours, per-tool thickness, pressure curve (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (buttons top-right, Ctrl+Z / Ctrl+Y). No saving yet. The old pen spike (`lib/ui/dev/`) is unreachable and kept only for diagnostics.
+- **Current step:** steps 4b (ruler) and 5 (plain-file storage, library, PDF export) done and committed. Next: step 6 (canvas objects).
+- **Last session:** 2026-12-14.
+- **State:** `flutter analyze` clean, `flutter test` passes (124 tests). Windows release build succeeds. Working tree clean.
+- **Git:** branch `main`, remote `origin` = https://github.com/ramitannn/Waltzjotter.git (added 2026-12-12, not pushed yet: the user runs `git push -u origin main`). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, `acb7e30` step 2 (pen engine, partial eraser, barrel button, lasso), `42ba741` step 3 (document model, commands, page codec), `2335399` step 4 (brushes, palette, colour picker, accessibility crash fix).
+- **What runs today:** `lib/ui/library/library_view.dart` is the home screen: notebook switcher and sections in a sidebar, a grid of the section's pages. Opening a page shows `PageScreen` (`lib/ui/library/page_screen.dart`): the canvas plus a header with back, rename and Export as PDF. Pages autosave to `%APPDATA%\Waltzjotter` 1 s after the last edit. The canvas has a ruler (top bar) and pen, marker, highlighter, pencil and crayon, stroke and partial eraser, lasso, swatches plus a custom colour picker, per-tool colour and thickness, pressure curve and barrel button (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (in the dockable palette, Ctrl+Z / Ctrl+Y). The pen spike is deleted; `lib/ui/dev/` keeps only the profiling and brush sheet tools.
 
 ## Project in one paragraph
 
@@ -27,7 +27,7 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Flutter's built-in pen input; no `stylet` or FFI plugin | Spike: pressure (1024 levels), eraser end, hover and button all arrive through the standard `PointerEvent`. |
 | No tilt-based effects | Tilt and orientation are always 0. The AES 1.0 pen almost certainly has no tilt (it came with AES 2.0). Pencil and highlighter realism comes from pressure, speed and shaders. |
 | Palm rejection: ignore touch while a stylus or inverted stylus is hovering or down, plus about 500 ms after it leaves; touch is for pan and zoom only | Spike: palm contact drew strokes, and pen hover reports as `stylus`. |
-| Pen thickness is constant on screen; strokes store page-unit widths (thickness / zoom) | Infinite-canvas convention (Freeform, Concepts): zoom in to write fine detail. Revisit if the user prefers page-constant widths. |
+| Brush thickness is in page units: ink is the same size on the page whatever the zoom (user's choice, 2026-12-14, replacing screen-constant width). Eraser stays screen-sized. Grain size is page units too | User found width changing with zoom confusing. `Stroke.unit` still records 1 / zoom for screen-pixel tolerances (smoothing, prediction, speed thinning) |
 | Committed ink is drawn from a cached raster image (`InkRaster`), not vectors, and re-rasterised crisp after the camera settles | Impeller re-renders every path every frame (no raster cache), so vector redraws made pan and zoom stutter as the page grew. Trade-off: slightly soft while zooming. Tiles in step 2 can replace it for very large pages. |
 | Raster margin 25% per side; retakes while moving at half resolution, full resolution on settle | Measured (500 strokes, 20 s auto pan/zoom, profile build): with a 50% margin and full-res retakes, private memory reached about 440 MB and held 388 MB after motion, because the GPU driver pools every freed buffer. Now about 265 MB moving, 277 MB settled. Empty page floor is about 146 MB working set (Flutter + Impeller/ANGLE). |
 | Tiles deferred; keep the single `InkRaster` | Measured on 5,000 strokes: steady state well inside budget (p90 4.1 ms); only 1.6% of frames slow, all retakes during continuous 60%-350% zoom swings. Tiles that survive zoom need multi-resolution levels (map-style), a large change for that margin. Revisit if real pages hitch. |
@@ -39,6 +39,9 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Brush shaders take a page-to-device map (`PageMap`) so grain is fixed to the page; grain size follows the stroke's `unit` (zoom when drawn) | Grain never swims during pan or after a raster retake, and looks the same size as when written. |
 | Highlighter multiply only applies once committed | The live layer is its own transparent layer, so a highlighter in progress shows as a plain tint and darkens nothing until it lands in the raster. Fix later only if it bothers the user (would need drawing the live highlighter into the committed layer). |
 | Shaders load before `runApp`; painting falls back to flat fills if one is missing | Widget tests never load shaders, and a driver that cannot compile one still gets usable ink. |
+| Storage is plain files, no database (user's choice, 2026-12-14): `library.json` index plus `pages/<id>.wjp` blobs under `%APPDATA%\Waltzjotter` | No package, no codegen. Writes go to `.tmp` then rename, so a crash never half-writes a file; files that fail to parse are renamed `.corrupt-<ms>`, never overwritten. Sync IO on the UI thread: fine at current page sizes. Search (step 8) will need its own index or a scan. |
+| PDF export is hand-written (`PdfWriter`), one page per canvas page, the ink rendered as one image (3 px per unit, max 6000 px side), cropped to the ink | No package. Keeps every brush look (grain, blur, multiply). Trade-off: not vector, no text layer. Saved to `Documents\Waltzjotter\<title>.pdf` (no save dialog: that needs the `file_selector` package) |
+| Ruler is screen-fixed (stays put while the page pans and zooms); touch or left mouse on it moves it, two fingers turn it, angle snaps to 15 degree steps within 2 degrees | Freeform/Apple Notes behaviour. Pen on or within 24 px of an edge draws straight along it, ink offset by half its width so it sits beside the edge. Mouse cannot turn it |
 | Material comes from `package:material_ui` | Flutter 3.50 split Material into its own package. Do not import `package:flutter/material.dart`. |
 
 ## Conventions
@@ -53,7 +56,6 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Package | Purpose |
 |---|---|
 | Riverpod | State management (fallback: plain `ChangeNotifier`) |
-| Drift | SQLite storage for hierarchy and pages |
 | window_manager | Title bar, window size memory |
 
 ## Checklists
@@ -143,25 +145,30 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Brush looks: one grain shader `assets/shaders/brush_grain.frag` for pencil (fine graphite) and crayon (waxy skips), fixed to the page. Marker bleed is a blurred halo pass, highlighter is `BlendMode.multiply`; neither needs a shader
 - [x] Speed thins pencil and highlighter; highlighter ignores pressure (chisel tip). Pressure still drives pen, marker, pencil and crayon width
 - [x] Dev brush sheet (`WJ_BRUSH_SHEET`) renders every brush to a PNG for checking looks off-device
-- [ ] User check on the Spin 3
-- [ ] Commit step 4
+- [x] User check on the Spin 3 (after fixing a release-only accessibility crash on palette clicks; see Gotchas)
+- [x] Commit step 4 (`2335399`)
 
 ### Step 4b: ruler (split out of step 4 at the user's request)
-- [ ] Draggable, rotatable ruler on the canvas; strokes near its edge snap straight
+- [x] Draggable, rotatable ruler on the canvas; strokes near its edge snap straight (`domain/geometry/ruler.dart`, toggle in the top bar)
+- [x] User check on the Spin 3: two-finger turn, writing along both edges
+- [x] Commit
 
 ### Step 5: storage and library
-- [ ] Drift schema: notebooks, sections, pages, page content blob
-- [ ] Repositories, debounced autosave, lazy page loading
-- [ ] OneNote-style sidebar (notebook switcher, section tabs, page list)
-- [ ] Freeform-style library grid
-- [ ] Replace the pen spike as the home screen; delete `lib/ui/dev/`
+- [x] Storage: plain files instead of Drift (user's choice). `data/repositories/library_repository.dart`; models in `domain/models/library.dart`
+- [x] Repository, debounced autosave (1 s, plus on leaving the page and on app exit), lazy page loading
+- [x] Sidebar: notebook switcher (new, rename, delete), sections (new, rename, delete). Page list is the grid; there is no sidebar inside the canvas yet, go back to switch pages
+- [x] Library grid: page cards with title and modified date (thumbnails are step 7); new, open, rename, delete with confirm
+- [x] Export the open page as PDF (user request)
+- [x] Library is the home screen; pen spike deleted (other `lib/ui/dev/` tools kept for profiling)
+- [x] User check on the Spin 3: data survives closing the window (save on close works), PDF opens and looks right
+- [x] Commit
 
 ### Step 6: canvas objects
 - [ ] Sticky notes (pastel colours, shadow, editable text)
 - [ ] Text blocks (`EditableText` overlays)
 - [ ] Shapes and lines
 - [ ] Images (paste, drag and drop, file picker)
-- [ ] Select, move, resize, rotate; lasso selection
+- [ ] Select, move, resize, rotate (lasso selection of strokes already exists from step 2; extend it to objects)
 
 ### Step 7: backup
 - [ ] Export all notebooks to one file; import restores everything
@@ -207,7 +214,7 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - `flutter build windows` can fail with `C1083: Cannot open source file ... cpp_client_wrapper\core_implementations.cc` after `windows/flutter/ephemeral` is regenerated (e.g. by `flutter test` or a pub get). The first build copies the wrapper sources too late; run the build again and it succeeds. Our CMake is the stock template, so this is a Flutter tooling race, not our config. `LNK1104` on `waltzjotter.exe` means an instance is still running; build `--profile` instead (separate output folder) if you need to keep it open.
 - Checking brush looks without the device: `flutter build windows --profile --dart-define=WJ_BRUSH_SHEET=true`, run the exe (it exits by itself), then open `%TEMP%\waltzjotter_brushes.png`.
 - Release builds crashing with `0xc0000005` in `flutter_windows.dll` (Event Viewer, Application log, ID 1000): symbolise the fault offset with `flutter_windows.dll.pdb` from `<flutter>/bin/cache/artifacts/engine/windows-x64-release/` via dbghelp. One cause so far: two OverlayPortal owners (Tooltip, Slider value indicator) merging into one semantics node, which orphans an overlay node in traversal order and crashes the engine's accessibility bridge (`CreateRemoveReparentedNodesUpdate`) on a later click. Only shows when Windows accessibility is active, so not in every run. A tooltip on a widget with no tap action, or a Slider, needs `Semantics(container: true)`; `test/ui/semantics_tree_test.dart` checks for orphans. A debug-run log line `Failed to update ui::AXTree ... will not be in the tree` is the early warning.
-- Profiling without hands on the device: `flutter build windows --profile --dart-define=WJ_SYNTHETIC_STROKES=500 --dart-define=WJ_AUTO_CAMERA=true` loads 500 strokes and pans/zooms for 20 s, then stops. Read memory with `Get-Process waltzjotter` (PrivateMemorySize64). Task Manager's figure includes GPU driver pools.
+- Profiling without hands on the device: `flutter build windows --profile --dart-define=WJ_SYNTHETIC_STROKES=500 --dart-define=WJ_AUTO_CAMERA=true`, then open any page: it loads 500 strokes and pans/zooms for 20 s, then stops. Synthetic pages never autosave, so the real page is untouched. Read memory with `Get-Process waltzjotter` (PrivateMemorySize64). Task Manager's figure includes GPU driver pools.
 
 ## Session log
 
@@ -225,3 +232,6 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - **2026-12-11 (later):** Step 3. Pure-Dart document model (`PageContent`, sealed `CanvasObject` with Stroke and boxed text, sticky, shape and image objects), domain commands (`EditPage` with insert/remove/replace ops, `MoveObjects`), and `PageCodec` (binary strokes, JSON for other objects, versioned, aligned, truncation-safe). `InkBuffer` rewired onto the model; `InkStroke` removed, painting moved to `ui/canvas/painting/stroke_painting.dart`. 95 tests pass, profile build OK. User check passed; committed. Next: step 4.
 - **2026-12-11 (later):** Step 4. User chose: own colour picker, ruler split into step 4b, palette that docks left or right. Added marker, highlighter and crayon (brush codes 3-5), per-tool colour, speed thinning for pencil and highlighter, one grain shader for pencil and crayon (page-fixed via `PageMap`), marker bleed halo, highlighter multiply. Palette gained a grip, docking, undo/redo and a custom colour button; it now sits below the top bar after a widget test caught them overlapping. Brush looks tuned from the `WJ_BRUSH_SHEET` render (first pass was too blotchy). 104 tests pass, release build OK. Next: Spin 3 check, commit, step 4b ruler.
 - **2026-12-12:** User: the step 4 release build quit on clicks. Native crash in the engine's Windows accessibility bridge: the new palette grip's tooltip and the thickness slider merged into one semantics node and orphaned the slider's overlay node. Fixed with `Semantics(container: true)` on both, added an orphan check test, confirmed by replaying the crashing clicks on the release exe. 106 tests pass. User check passed; committed. Next: step 4b ruler.
+- **2026-12-14:** Steps 4b and 5. Ruler: screen-fixed, moved by touch or mouse, turned with two fingers, 15 degree snap; strokes started near an edge draw straight beside it. Storage: user chose plain files over Drift (no package): JSON index plus one `PageCodec` blob per page, atomic writes, corrupt files kept aside. Library home screen (notebook switcher, sections, page grid), page screen with autosave, rename and PDF export (hand-written PDF, page rendered as one image). Pen spike deleted. Canvas widget tests now pump `CanvasView` directly. 123 tests pass, release build OK. Next: Spin 3 check, commit, step 6.
+- **2026-12-14 (later):** User: brush size changed with zoom. Strokes now take thickness in page units; eraser stays screen-sized; grain no longer scales with drawing zoom; ruler gap follows zoom. 124 tests pass.
+- **2026-12-14 (later):** User checked on the Spin 3: ruler, save on close, autosave and PDF all good. Committed steps 4b and 5. Next: step 6.

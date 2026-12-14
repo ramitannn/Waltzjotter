@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/app/waltzjotter_app.dart';
+import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/ui/canvas/painting/brush_shaders.dart';
 import 'package:waltzjotter/ui/dev/brush_sheet.dart';
 
@@ -12,5 +13,5 @@ Future<void> main() async {
     await writeBrushSheet();
     exit(0);
   }
-  runApp(const WaltzjotterApp());
+  runApp(WaltzjotterApp(repository: LibraryRepository.appData()));
 }

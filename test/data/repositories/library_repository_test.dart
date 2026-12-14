@@ -1,0 +1,98 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:waltzjotter/data/repositories/library_repository.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
+import 'package:waltzjotter/domain/models/page_content.dart';
+import 'package:waltzjotter/domain/models/stroke_brush.dart';
+
+void main() {
+  late Directory dir;
+
+  setUp(() => dir = Directory.systemTemp.createTempSync('wj_library_'));
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  Stroke line() => Stroke.sealed(
+    brush: StrokeBrush.pen,
+    color: 0xFF000000,
+    minWidth: 1,
+    maxWidth: 3,
+    unit: 1,
+    samples: Float32List.fromList([0, 0, 0.5, 0, 10, 0, 0.5, 8]),
+  );
+
+  test('a new library has one notebook and one section', () {
+    final repo = LibraryRepository(dir);
+    expect(repo.notebooks, hasLength(1));
+    expect(repo.notebooks.single.sections, hasLength(1));
+    expect(File('${dir.path}/library.json').existsSync(), isTrue);
+  });
+
+  test('titles, order and page content survive a reload', () {
+    final repo = LibraryRepository(dir);
+    final notebook = repo.addNotebook('Work');
+    final section = repo.addSection(notebook, 'Meetings');
+    final page = repo.addPage(section, 'Monday');
+    page.title = 'Monday standup';
+    repo
+      ..saveIndex()
+      ..savePage(page, PageContent([line()]))
+      // Saving again replaces the existing files.
+      ..savePage(page, PageContent([line(), line()]));
+
+    final again = LibraryRepository(dir);
+    expect(again.notebooks.map((n) => n.title), ['My notebook', 'Work']);
+    final loaded = again.notebooks[1].sections[1].pages.single;
+    expect(loaded.title, 'Monday standup');
+    expect(again.loadPage(loaded).objects, hasLength(2));
+    expect(
+      dir.listSync(recursive: true).where((f) => f.path.endsWith('.tmp')),
+      isEmpty,
+    );
+  });
+
+  test('deleting a section deletes its page files', () {
+    final repo = LibraryRepository(dir);
+    final notebook = repo.notebooks.single;
+    final section = repo.addSection(notebook, 'Temp');
+    final page = repo.addPage(section, 'Scratch');
+    repo.savePage(page, PageContent([line()]));
+    final file = File('${dir.path}/pages/${page.id}.wjp');
+    expect(file.existsSync(), isTrue);
+
+    repo.deleteSection(notebook, section);
+    expect(file.existsSync(), isFalse);
+    expect(LibraryRepository(dir).notebooks.single.sections, hasLength(1));
+  });
+
+  test('a corrupt index is kept aside, not overwritten', () {
+    File('${dir.path}/library.json').writeAsStringSync('{"version": 1, "no');
+    final repo = LibraryRepository(dir);
+    expect(repo.notebooks, hasLength(1));
+    final aside = dir.listSync().where((f) => f.path.contains('.corrupt-'));
+    expect(aside, hasLength(1));
+    expect(File(aside.single.path).readAsStringSync(), '{"version": 1, "no');
+  });
+
+  test('ids that could escape the pages folder are rejected', () {
+    File('${dir.path}/library.json').writeAsStringSync(
+      '{"version":1,"notebooks":[{"id":"..","title":"x","sections":[]}]}',
+    );
+    LibraryRepository(dir).notebooks;
+    expect(
+      dir.listSync().where((f) => f.path.contains('.corrupt-')),
+      hasLength(1),
+    );
+  });
+
+  test('a corrupt page is kept aside and reported', () {
+    final repo = LibraryRepository(dir);
+    final page = repo.addPage(repo.notebooks.single.sections.single, 'Bad');
+    File('${dir.path}/pages/${page.id}.wjp')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('nope');
+    expect(() => repo.loadPage(page), throwsFormatException);
+    expect(repo.loadPage(page).objects, isEmpty);
+  });
+}

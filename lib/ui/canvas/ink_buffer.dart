@@ -28,11 +28,16 @@ import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 ///   schedules one retake for the next frame.
 /// - Every edit to [page] goes through a domain command, so undo is exact.
 class InkBuffer extends ChangeNotifier {
+  InkBuffer({PageContent? page}) : page = page ?? PageContent();
+
   final live = LiveInk();
   final _history = CommandStack();
 
   /// The page being edited. Edit it only through this class.
-  final page = PageContent();
+  final PageContent page;
+
+  /// Bumped after every edit, undo and redo: listen to it to autosave.
+  final revision = ValueNotifier<int>(0);
 
   /// Undo and redo availability, for buttons.
   final history = ValueNotifier<({bool undo, bool redo})>((
@@ -359,8 +364,10 @@ class InkBuffer extends ChangeNotifier {
     _historyChanged();
   }
 
-  void _historyChanged() =>
-      history.value = (undo: _history.canUndo, redo: _history.canRedo);
+  void _historyChanged() {
+    history.value = (undo: _history.canUndo, redo: _history.canRedo);
+    revision.value++;
+  }
 
   // Raster cache.
 
@@ -414,6 +421,7 @@ class InkBuffer extends ChangeNotifier {
     _raster?.dispose();
     live.dispose();
     history.dispose();
+    revision.dispose();
     selectionBounds.dispose();
     super.dispose();
   }

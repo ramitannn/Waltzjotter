@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:waltzjotter/ui/canvas/canvas_view.dart';
+import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
+import 'package:waltzjotter/ui/library/library_view.dart';
 
-/// Root widget. Routing and dependency setup will live here.
+/// Root widget: the library, which opens pages.
 class WaltzjotterApp extends StatelessWidget {
-  const WaltzjotterApp({super.key});
+  const WaltzjotterApp({required this.repository, super.key});
+
+  final LibraryRepository repository;
 
   @override
   Widget build(BuildContext context) {
@@ -12,8 +15,7 @@ class WaltzjotterApp extends StatelessWidget {
       title: 'Waltzjotter',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
-      // Temporary: a single unsaved page. Replaced by the library in step 5.
-      home: const CanvasView(),
+      home: LibraryView(repository: repository),
     );
   }
 }

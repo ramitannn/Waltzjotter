@@ -11,12 +11,11 @@ Follows the hybrid layout from Flutter's official architecture guide: UI organis
 | `lib/domain/models/` | Notebook, Section, Page, CanvasObject types | `core` |
 | `lib/domain/commands/` | Undoable edit commands and the command stack | `domain`, `core` |
 | `lib/domain/geometry/` | Spatial index, hit testing, stroke maths | `domain`, `core` |
-| `lib/data/database/` | Drift tables, DAOs, migrations | `domain`, `core` |
-| `lib/data/repositories/` | Single source of truth per aggregate | `data`, `domain`, `core` |
+| `lib/data/repositories/` | Single source of truth per aggregate (plain files, no database) | `data`, `domain`, `core` |
 | `lib/data/services/` | Export/import, thumbnails, pen-input bridge | `data`, `domain`, `core` |
 | `lib/ui/core/` | Shared widgets, theme tokens | Flutter, `core` |
 | `lib/ui/<feature>/` | Views and view models for one feature | `ui/core`, `data`, `domain`, `core` |
-| `lib/ui/dev/` | Throwaway diagnostics (pen spike) | anything; delete when done |
+| `lib/ui/dev/` | Profiling and brush sheet tools | anything; delete when done |
 | `assets/shaders/` | Brush fragment shaders | |
 | `test/` | Mirrors `lib/` one to one | |
 

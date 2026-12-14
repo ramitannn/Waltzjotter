@@ -1,17 +1,19 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:waltzjotter/app/waltzjotter_app.dart';
+import 'package:waltzjotter/domain/geometry/ruler.dart';
+import 'package:waltzjotter/domain/models/page_content.dart';
+import 'package:waltzjotter/ui/canvas/canvas_view.dart';
 
 void main() {
-  testWidgets('app boots at 100%', (tester) async {
-    await tester.pumpWidget(const WaltzjotterApp());
+  testWidgets('canvas opens at 100%', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     expect(find.text('Clear'), findsOneWidget);
     expect(find.text('100%'), findsOneWidget);
   });
 
   testWidgets('wheel zoom eases in, indicator tap resets', (tester) async {
-    await tester.pumpWidget(const WaltzjotterApp());
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     final mouse = TestPointer(1, PointerDeviceKind.mouse);
     await tester.sendEventToBinding(mouse.hover(const Offset(200, 200)));
     await tester.sendEventToBinding(mouse.scroll(const Offset(0, -200)));
@@ -29,7 +31,7 @@ void main() {
   });
 
   testWidgets('lasso selects a stroke and Delete removes it', (tester) async {
-    await tester.pumpWidget(const WaltzjotterApp());
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     await drawLine(tester);
     await tester.tap(find.byTooltip('Lasso: select, move, delete'));
     await tester.pump();
@@ -43,7 +45,7 @@ void main() {
   });
 
   testWidgets('pen barrel button erases by default', (tester) async {
-    await tester.pumpWidget(const WaltzjotterApp());
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     await drawLine(tester);
 
     // Stylus drag across the line with the barrel button held.
@@ -68,7 +70,7 @@ void main() {
   });
 
   testWidgets('palette docks to the side it is dragged to', (tester) async {
-    await tester.pumpWidget(const WaltzjotterApp());
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
     double penX() => tester.getCenter(find.byTooltip('Pen')).dx;
     expect(penX(), greaterThan(width / 2));
@@ -91,7 +93,7 @@ void main() {
   testWidgets('custom colour opens the picker; drawing closes it', (
     tester,
   ) async {
-    await tester.pumpWidget(const WaltzjotterApp());
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     await tester.tap(find.byTooltip('Custom colour'));
     await tester.pump();
     expect(find.text('Done'), findsOneWidget);
@@ -107,7 +109,7 @@ void main() {
   });
 
   testWidgets('undo and redo live on the palette', (tester) async {
-    await tester.pumpWidget(const WaltzjotterApp());
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     final undo = find.byTooltip('Undo (Ctrl+Z)');
     expect(
       tester
@@ -134,6 +136,75 @@ void main() {
           .onPressed,
       isNotNull,
     );
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('a stroke started near the ruler draws along its edge', (
+    tester,
+  ) async {
+    final page = PageContent();
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await tester.tap(find.byTooltip('Ruler'));
+    await tester.pump();
+
+    // The ruler sits mid-window, level: its top edge is at y = 300 - 36.
+    final mouse = await tester.startGesture(
+      const Offset(100, 250),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var x = 110.0; x <= 300; x += 10) {
+      await mouse.moveTo(Offset(x, 250 - x / 10)); // wobbly and slanted
+    }
+    await mouse.up();
+    await tester.pump();
+
+    final s = page.strokes.single;
+    // Pen at 4 px: the ink's centre line runs 2 px outside the edge.
+    const y = 300 - Ruler.width / 2 - 2;
+    for (var i = 0; i < s.length; i++) {
+      expect(s.y(i), closeTo(y, 1e-3));
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('dragging the ruler moves it and draws nothing', (tester) async {
+    final page = PageContent();
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await tester.tap(find.byTooltip('Ruler'));
+    await tester.pump();
+
+    final mouse = await tester.startGesture(
+      const Offset(400, 300),
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveTo(const Offset(400, 350));
+    await mouse.moveTo(const Offset(400, 400));
+    await mouse.up();
+    await tester.pump();
+    expect(page.objects, isEmpty);
+
+    // Hidden again, the same drag draws.
+    await tester.tap(find.byTooltip('Hide ruler'));
+    await tester.pump();
+    await drawLine(tester);
+    expect(page.objects, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('ink width does not depend on zoom', (tester) async {
+    final page = PageContent();
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await drawLine(tester);
+    final mouse = TestPointer(9, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(const Offset(200, 200)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, -200)));
+    await tester.pumpAndSettle();
+    expect(find.text('165%'), findsOneWidget);
+    await drawLine(tester);
+
+    final widths = page.strokes.map((s) => s.maxWidth).toList();
+    expect(widths, hasLength(2));
+    expect(widths[1], widths[0]);
     await tester.pump(const Duration(milliseconds: 200));
   });
 }
