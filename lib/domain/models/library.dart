@@ -26,10 +26,15 @@ final class PageInfo {
     required this.title,
     required this.created,
     required this.modified,
+    this.text,
   });
 
   final String id;
   String title;
   final DateTime created;
   DateTime modified;
+
+  /// The page's typed text for search, kept in the index so search never
+  /// opens page files. Null when not known yet (saved before search).
+  String? text;
 }

@@ -93,6 +93,7 @@ class LibraryRepository {
                       'title': p.title,
                       'created': p.created.millisecondsSinceEpoch,
                       'modified': p.modified.millisecondsSinceEpoch,
+                      if (p.text != null) 'text': p.text,
                     },
                 ],
               },
@@ -124,6 +125,7 @@ class LibraryRepository {
                       title: _string(p['title']),
                       created: _time(p['created']),
                       modified: _time(p['modified']),
+                      text: p['text'] == null ? null : _string(p['text']),
                     ),
                 ],
               ),
@@ -211,6 +213,28 @@ class LibraryRepository {
     for (final f in [_pageFile(page), thumbnailFile(page)]) {
       if (f.existsSync()) f.deleteSync();
     }
+  }
+
+  /// Fills in the search text of pages saved before search existed, by
+  /// reading each once. Unreadable pages count as having no text.
+  void fillSearchText() {
+    var changed = false;
+    for (final n in notebooks) {
+      for (final s in n.sections) {
+        for (final p in s.pages.where((p) => p.text == null)) {
+          final f = _pageFile(p);
+          try {
+            p.text = f.existsSync()
+                ? PageCodec.decode(f.readAsBytesSync()).searchText
+                : '';
+          } on FormatException {
+            p.text = '';
+          }
+          changed = true;
+        }
+      }
+    }
+    if (changed) saveIndex();
   }
 
   // Thumbnails.
@@ -309,6 +333,7 @@ class LibraryRepository {
       title: old.title,
       created: old.created,
       modified: old.modified,
+      text: old.text,
     );
     final blob = files['pages/${old.id}.wjp'];
     if (blob != null) _writeAtomic(_pageFile(page), blob);
@@ -337,7 +362,9 @@ class LibraryRepository {
   /// Writes the page's content and stamps it modified.
   void savePage(PageInfo page, PageContent content) {
     _writeAtomic(_pageFile(page), PageCodec.encode(content));
-    page.modified = DateTime.now();
+    page
+      ..modified = DateTime.now()
+      ..text = content.searchText;
     saveIndex();
   }
 

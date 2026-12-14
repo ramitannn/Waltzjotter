@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/data/services/backup_codec.dart';
+import 'package:waltzjotter/data/services/page_codec.dart';
+import 'package:waltzjotter/domain/geometry/box.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/domain/models/stroke_brush.dart';
@@ -171,5 +173,32 @@ void main() {
     expect(repo.thumbnailFile(page).existsSync(), isTrue);
     repo.deletePage(section, page);
     expect(repo.thumbnailFile(page).existsSync(), isFalse);
+  });
+
+  test('saving stores the page text; old pages are filled in once', () {
+    const box = Box(x: 0, y: 0, width: 10, height: 10);
+    final repo = LibraryRepository(dir);
+    final section = repo.notebooks.single.sections.single;
+    final saved = repo.addPage(section, 'New');
+    repo.savePage(saved, PageContent([StickyNote(box: box, text: 'hello')]));
+    expect(
+      LibraryRepository(dir).notebooks.single.sections.single.pages.first.text,
+      'hello',
+    );
+
+    // A page saved before search: blob on disk, no text in the index.
+    final old = repo.addPage(section, 'Old');
+    File('${dir.path}/pages/${old.id}.wjp').writeAsBytesSync(
+      PageCodec.encode(PageContent([TextBlock(box: box, text: 'legacy')])),
+    );
+    final reloaded = LibraryRepository(dir);
+    final page = reloaded.notebooks.single.sections.single.pages.last;
+    expect(page.text, isNull);
+    reloaded.fillSearchText();
+    expect(page.text, 'legacy');
+    expect(
+      LibraryRepository(dir).notebooks.single.sections.single.pages.last.text,
+      'legacy',
+    );
   });
 }

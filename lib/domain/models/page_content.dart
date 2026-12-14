@@ -12,4 +12,12 @@ final class PageContent {
   final List<CanvasObject> objects;
 
   Iterable<Stroke> get strokes => objects.whereType<Stroke>();
+
+  /// Typed text on the page (text blocks and sticky notes), one object per
+  /// line, for search. Handwriting is not included.
+  String get searchText => [
+    for (final o in objects)
+      if (o case TextBlock(:final text) || StickyNote(:final text))
+        if (text.trim().isNotEmpty) text.trim(),
+  ].join('\n');
 }

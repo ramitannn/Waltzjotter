@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/domain/models/library.dart';
+import 'package:waltzjotter/domain/models/library_search.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 import 'package:waltzjotter/ui/library/dialogs.dart';
 import 'package:waltzjotter/ui/library/page_screen.dart';
@@ -24,6 +26,34 @@ class _LibraryViewState extends State<LibraryView> {
 
   late Notebook _notebook = _repo.notebooks.first;
   late Section? _section = _notebook.sections.firstOrNull;
+
+  // Search.
+
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _searchTextFilled = false;
+
+  String get _query => _search.text.trim();
+
+  void _onSearchChanged(String _) {
+    if (!_searchTextFilled && _query.isNotEmpty) {
+      _searchTextFilled = true;
+      _repo.fillSearchText(); // once: pages saved before search existed
+    }
+    setState(() {});
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
 
   void _selectNotebook(Notebook n) => setState(() {
     _notebook = n;
@@ -155,25 +185,78 @@ class _LibraryViewState extends State<LibraryView> {
   @override
   Widget build(BuildContext context) {
     final section = _section;
-    return Scaffold(
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: 260, child: _sidebar(context)),
-          const VerticalDivider(width: 1),
-          Expanded(
-            child: section == null
-                ? Center(
-                    child: FilledButton.icon(
-                      onPressed: _newSection,
-                      icon: const Icon(Icons.add),
-                      label: const Text('New section'),
-                    ),
-                  )
-                : _pages(context, section),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _searchFocus.requestFocus,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          body: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: 260, child: _sidebar(context)),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: _query.isNotEmpty
+                    ? _results(context)
+                    : section == null
+                    ? Center(
+                        child: FilledButton.icon(
+                          onPressed: _newSection,
+                          icon: const Icon(Icons.add),
+                          label: const Text('New section'),
+                        ),
+                      )
+                    : _pages(context, section),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
+    );
+  }
+
+  Widget _results(BuildContext context) {
+    final hits = searchLibrary(_repo.notebooks, _query);
+    final theme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(32, 24, 32, 16),
+          child: Text(
+            hits.isEmpty
+                ? 'No pages match "$_query"'
+                : '${hits.length} page${hits.length == 1 ? '' : 's'} '
+                      'match "$_query"',
+            style: theme.headlineSmall,
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            children: [
+              for (final h in hits)
+                ListTile(
+                  leading: const Icon(Icons.description_outlined),
+                  title: Text(h.page.title),
+                  subtitle: Text(
+                    [
+                      '${h.notebook.title} › ${h.section.title}',
+                      if (h.snippet.isNotEmpty) h.snippet,
+                    ].join('\n'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  isThreeLine: h.snippet.isNotEmpty,
+                  onTap: () => _open(h.page),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -218,6 +301,32 @@ class _LibraryViewState extends State<LibraryView> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 trailing: const Icon(Icons.unfold_more),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): _clearSearch,
+              },
+              child: TextField(
+                controller: _search,
+                focusNode: _searchFocus,
+                onChanged: _onSearchChanged,
+                decoration: InputDecoration(
+                  hintText: 'Search (Ctrl+F)',
+                  prefixIcon: const Icon(Icons.search),
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close),
+                          onPressed: _clearSearch,
+                        ),
+                ),
               ),
             ),
           ),

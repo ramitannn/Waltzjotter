@@ -4,9 +4,9 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 ## Where we are
 
-- **Current step:** step 7 (backup and thumbnails) done and committed. Next: step 8 (search, handwriting to text, shape snapping, dark mode, sync).
+- **Current step:** step 8, search done and committed. Next: the next step 8 item (user picks: dark mode, shape snapping, handwriting to text, sync).
 - **Last session:** 2026-12-14.
-- **State:** `flutter analyze` clean, `flutter test` passes (143 tests). Windows release build succeeds. Working tree clean.
+- **State:** `flutter analyze` clean, `flutter test` passes (150 tests). Windows release build succeeds. Working tree clean.
 - **Git:** branch `main`, remote `origin` = https://github.com/ramitannn/Waltzjotter.git (added 2026-12-12, not pushed yet: the user runs `git push -u origin main`). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, `acb7e30` step 2 (pen engine, partial eraser, barrel button, lasso), `42ba741` step 3 (document model, commands, page codec), `2335399` step 4 (brushes, palette, colour picker, accessibility crash fix).
 - **What runs today:** `lib/ui/library/library_view.dart` is the home screen: notebook switcher and sections in a sidebar, a grid of the section's pages. Opening a page shows `PageScreen` (`lib/ui/library/page_screen.dart`): the canvas plus a header with back, rename and Export as PDF. Pages autosave to `%APPDATA%\Waltzjotter` 1 s after the last edit. The top bar has an Insert menu (sticky note, text, rectangle, ellipse, line, arrow, picture), the ruler, and the tune menu. Ctrl+V pastes a picture; pictures can be dropped from Explorer. The select (lasso) tool picks objects by press or loop, drags them, resizes from the bottom-right handle, rotates from the knob above, and a tap on a selected note or text edits it. The canvas also has pen, marker, highlighter, pencil and crayon, stroke and partial eraser, lasso, swatches plus a custom colour picker, per-tool colour and thickness, pressure curve and barrel button (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (in the dockable palette, Ctrl+Z / Ctrl+Y). The pen spike is deleted; `lib/ui/dev/` keeps only the profiling and brush sheet tools.
 
@@ -48,6 +48,7 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Resize: one boxed object resizes its own box (pictures keep their aspect, text and lines change width only); anything else scales uniformly. Rotate turns about the frame centre. Both commit as one `EditPage.replace` | `Similarity` stays uniform, so strokes keep their look. No angle snapping on object rotation yet |
 | Backup is one `.wjbackup` file (own format: named files, gzipped; `BackupCodec`), no package. Import adds the backup's notebooks beside the current ones with fresh ids | Never overwrites anything, so a wrong file or a second import costs a duplicate, not data. Everything is validated (index, every page blob, picture formats) before anything is written. Built in memory and on the UI thread: fine for a personal library, stream it if it grows large |
 | Thumbnails render on the main isolate when the page's back button is pressed (only if edited or missing), 480 px max, stored as `thumbs/<id>.png` | Pushback on the plan: Flutter cannot draw (PictureRecorder, toImage) in a background isolate. The render is small and PNG encoding runs in the engine off the UI thread. Pages left by closing the app keep their old preview until next opened and left |
+| Search reads only `library.json`: each page's typed text (`PageContent.searchText`: text blocks and sticky notes) is stored there on every save. Pages saved before search are read once on the first search (`fillSearchText`) | In-memory and instant, never opens ink-heavy page files. Handwriting is not searchable until handwriting-to-text. Every word must match (title or text, any case); title hits first |
 | Material comes from `package:material_ui` | Flutter 3.50 split Material into its own package. Do not import `package:flutter/material.dart`. |
 
 ## Conventions
@@ -186,7 +187,8 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Commit
 
 ### Step 8: later
-- [ ] Search (titles, then text content)
+- [x] Search (titles and typed text; sidebar box, Ctrl+F, Esc clears, results across all notebooks)
+- [x] User check and commit for search
 - [ ] Handwriting-to-text (Windows ink recognition)
 - [ ] Shape snapping
 - [ ] Dark mode
@@ -250,3 +252,5 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - **2026-12-14 (later):** User: Backspace did nothing in text fields (canvas shortcuts sat nearer the field than Flutter's text keys; now off while editing) and asked for no ripple on clicks (`NoSplash`). User check passed; committed step 6. Next: step 7.
 - **2026-12-14 (later):** Step 7. Backup to and restore from one `.wjbackup` file (own gzipped container, import merges with fresh ids, validated before writing). Page thumbnails rendered when leaving a page (not in an isolate: Flutter cannot draw there) and shown in the grid. `pagePdf` and thumbnails share `renderPage`. 143 tests pass, release build OK. Next: Spin 3 check, commit, step 8.
 - **2026-12-14 (later):** User check of step 7 passed; committed.
+- **2026-12-14 (later):** Step 8, search: page text stored in the index on save, backfilled once for older pages; sidebar search box (Ctrl+F) with results across notebooks and snippets. 150 tests pass, release build OK. Next: user check, commit.
+- **2026-12-14 (later):** Search committed.

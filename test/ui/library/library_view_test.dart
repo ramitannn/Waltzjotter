@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
@@ -59,11 +60,41 @@ void main() {
     await start(tester);
     await tester.tap(find.byTooltip('New section'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Recipes');
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'Recipes',
+    );
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     // In the sidebar and as the heading.
     expect(find.text('Recipes'), findsNWidgets(2));
+  });
+
+  testWidgets('search finds pages in any notebook and opens them', (
+    tester,
+  ) async {
+    final repo = LibraryRepository(dir);
+    final other = repo.addNotebook('Travel');
+    final page = repo.addPage(other.sections.single, 'Packing list');
+    await tester.pumpWidget(MaterialApp(home: LibraryView(repository: repo)));
+    expect(find.text('Packing list'), findsNothing); // other notebook
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, 'packing');
+    await tester.pump();
+    expect(find.text('1 page match "packing"'), findsOneWidget);
+    expect(find.text('Packing list'), findsOneWidget);
+
+    await tester.tap(find.text('Packing list'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Back to library'), findsOneWidget);
+    expect(page.text, ''); // filled in by the first search: no file yet
   });
 
   testWidgets('no orphaned semantics nodes in the library', (tester) async {
