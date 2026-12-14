@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/domain/geometry/box.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
 import 'package:waltzjotter/domain/models/stroke_brush.dart';
 import 'package:waltzjotter/ui/canvas/ink_buffer.dart';
@@ -199,6 +200,69 @@ void main() {
       draw(ink, 50);
       expect(ink.hasSelection, isFalse);
       ink.dispose();
+    });
+  });
+
+  group('InkBuffer objects', () {
+    StickyNote note() => StickyNote(
+      box: const Box(x: 200, y: 0, width: 100, height: 100),
+      text: 'hi',
+    );
+
+    test('hitObject finds the topmost object', () {
+      final ink = InkBuffer();
+      final s = draw(ink, 50);
+      final n = note();
+      ink.insert(n);
+      expect(ink.hitObject(const Offset(250, 50), 0), same(n));
+      expect(ink.hitObject(const Offset(50, 51), 2), same(s));
+      expect(ink.hitObject(const Offset(150, 300), 2), isNull);
+    });
+
+    test('a draft added by editing is one undo step', () {
+      final ink = InkBuffer();
+      final n = note();
+      ink.beginEdit(n);
+      expect(ink.page.objects, isEmpty);
+      ink.endEdit(n);
+      expect(ink.page.objects, [n]);
+      ink.undo();
+      expect(ink.page.objects, isEmpty);
+    });
+
+    test('editing replaces, removes, or leaves no step when unchanged', () {
+      final ink = InkBuffer();
+      final n = note();
+      ink.insert(n);
+      ink
+        ..beginEdit(n)
+        ..endEdit(n);
+      ink.undo();
+      expect(ink.page.objects, isEmpty, reason: 'only the insert to undo');
+      ink.redo();
+
+      final edited = n.copyWith(text: 'bye');
+      ink
+        ..beginEdit(n)
+        ..endEdit(edited);
+      expect(ink.page.objects, [edited]);
+      ink
+        ..beginEdit(edited)
+        ..endEdit(null);
+      expect(ink.page.objects, isEmpty);
+    });
+
+    test('replaceSelection swaps in place and selects the copies', () {
+      final ink = InkBuffer();
+      final below = draw(ink, 0);
+      final n = note();
+      ink.insert(n);
+      final moved = n.withBox(n.box.translate(10, 0));
+      ink.replaceSelection([moved]);
+      expect(ink.page.objects, [below, moved]);
+      expect(ink.selected, [moved]);
+      ink.undo();
+      expect(ink.page.objects, [below, n]);
     });
   });
 }

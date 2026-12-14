@@ -91,6 +91,7 @@ void main() {
       'Ruler',
       'Hide ruler',
       'Drag to move the palette',
+      'Insert',
     ]) {
       await hoverAndTap(tester, tip);
     }

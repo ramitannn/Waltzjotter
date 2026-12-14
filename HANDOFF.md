@@ -4,11 +4,11 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) and [docs/arch
 
 ## Where we are
 
-- **Current step:** steps 4b (ruler) and 5 (plain-file storage, library, PDF export) done and committed. Next: step 6 (canvas objects).
+- **Current step:** step 6 (canvas objects) done and committed. Next: step 7 (backup, thumbnails).
 - **Last session:** 2026-12-14.
-- **State:** `flutter analyze` clean, `flutter test` passes (124 tests). Windows release build succeeds. Working tree clean.
+- **State:** `flutter analyze` clean, `flutter test` passes (140 tests). Windows release build succeeds. Working tree clean.
 - **Git:** branch `main`, remote `origin` = https://github.com/ramitannn/Waltzjotter.git (added 2026-12-12, not pushed yet: the user runs `git push -u origin main`). Commits: `575112c` scaffold and pen spike, `a60f422` tools and palette, `25176ba` smooth stroke outlines, `2a9cf03` camera, raster cache, undo/redo, `acb7e30` step 2 (pen engine, partial eraser, barrel button, lasso), `42ba741` step 3 (document model, commands, page codec), `2335399` step 4 (brushes, palette, colour picker, accessibility crash fix).
-- **What runs today:** `lib/ui/library/library_view.dart` is the home screen: notebook switcher and sections in a sidebar, a grid of the section's pages. Opening a page shows `PageScreen` (`lib/ui/library/page_screen.dart`): the canvas plus a header with back, rename and Export as PDF. Pages autosave to `%APPDATA%\Waltzjotter` 1 s after the last edit. The canvas has a ruler (top bar) and pen, marker, highlighter, pencil and crayon, stroke and partial eraser, lasso, swatches plus a custom colour picker, per-tool colour and thickness, pressure curve and barrel button (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (in the dockable palette, Ctrl+Z / Ctrl+Y). The pen spike is deleted; `lib/ui/dev/` keeps only the profiling and brush sheet tools.
+- **What runs today:** `lib/ui/library/library_view.dart` is the home screen: notebook switcher and sections in a sidebar, a grid of the section's pages. Opening a page shows `PageScreen` (`lib/ui/library/page_screen.dart`): the canvas plus a header with back, rename and Export as PDF. Pages autosave to `%APPDATA%\Waltzjotter` 1 s after the last edit. The top bar has an Insert menu (sticky note, text, rectangle, ellipse, line, arrow, picture), the ruler, and the tune menu. Ctrl+V pastes a picture; pictures can be dropped from Explorer. The select (lasso) tool picks objects by press or loop, drags them, resizes from the bottom-right handle, rotates from the knob above, and a tap on a selected note or text edits it. The canvas also has pen, marker, highlighter, pencil and crayon, stroke and partial eraser, lasso, swatches plus a custom colour picker, per-tool colour and thickness, pressure curve and barrel button (tune menu), prediction, pan and zoom, a zoom indicator, and undo/redo (in the dockable palette, Ctrl+Z / Ctrl+Y). The pen spike is deleted; `lib/ui/dev/` keeps only the profiling and brush sheet tools.
 
 ## Project in one paragraph
 
@@ -42,6 +42,10 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Storage is plain files, no database (user's choice, 2026-12-14): `library.json` index plus `pages/<id>.wjp` blobs under `%APPDATA%\Waltzjotter` | No package, no codegen. Writes go to `.tmp` then rename, so a crash never half-writes a file; files that fail to parse are renamed `.corrupt-<ms>`, never overwritten. Sync IO on the UI thread: fine at current page sizes. Search (step 8) will need its own index or a scan. |
 | PDF export is hand-written (`PdfWriter`), one page per canvas page, the ink rendered as one image (3 px per unit, max 6000 px side), cropped to the ink | No package. Keeps every brush look (grain, blur, multiply). Trade-off: not vector, no text layer. Saved to `Documents\Waltzjotter\<title>.pdf` (no save dialog: that needs the `file_selector` package) |
 | Ruler is screen-fixed (stays put while the page pans and zooms); touch or left mouse on it moves it, two fingers turn it, angle snaps to 15 degree steps within 2 degrees | Freeform/Apple Notes behaviour. Pen on or within 24 px of an edge draws straight along it, ink offset by half its width so it sits beside the edge. Mouse cannot turn it |
+| Packages for pictures: `file_selector` (picker, and the PDF Save As dialog), `pasteboard` (Ctrl+V picture), `desktop_drop` (drop files) | User approved 2026-12-14. `desktop_drop` resolved to 0.8.4, not 0.9.x (a dependency constraint): its API is `DropTarget(onDragDone:)`. `pasteboard` gives BMP on Windows, so pasted pictures are re-encoded to PNG before saving |
+| Pictures are stored once under `images/<id>.<ext>` and decoded into the static `CanvasImages` cache (cleared when a page closes) | Pages stay small. An image that is not decoded yet paints as a grey box and the raster retakes when it arrives. No clean-up of pictures no page uses yet |
+| Objects are painted into the same raster as ink, in page order (`paintObject`); text is edited in a `TextField` overlay that follows the camera, and the object is hidden from the raster meanwhile | One render path keeps stacking order exact and pan/zoom cost flat. New text and sticky notes are drafts until editing ends, so cancelling leaves no undo step; empty text is dropped |
+| Resize: one boxed object resizes its own box (pictures keep their aspect, text and lines change width only); anything else scales uniformly. Rotate turns about the frame centre. Both commit as one `EditPage.replace` | `Similarity` stays uniform, so strokes keep their look. No angle snapping on object rotation yet |
 | Material comes from `package:material_ui` | Flutter 3.50 split Material into its own package. Do not import `package:flutter/material.dart`. |
 
 ## Conventions
@@ -164,11 +168,14 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [x] Commit
 
 ### Step 6: canvas objects
-- [ ] Sticky notes (pastel colours, shadow, editable text)
-- [ ] Text blocks (`EditableText` overlays)
-- [ ] Shapes and lines
-- [ ] Images (paste, drag and drop, file picker)
-- [ ] Select, move, resize, rotate (lasso selection of strokes already exists from step 2; extend it to objects)
+- [x] Sticky notes (pastel colours, shadow, editable text); colour dots on the selection pill
+- [x] Text blocks (`TextField` overlay while editing, painted text otherwise)
+- [x] Shapes and lines: rectangle, ellipse, line, arrow, in the current ink colour (no fill or restyle UI yet)
+- [x] Images: paste (Ctrl+V), drag and drop, file picker
+- [x] Select, move, resize, rotate for objects and strokes alike
+- [x] PDF export draws every object type and uses a Save As dialog
+- [x] Release build and user check on the Spin 3 (after fixing Backspace in text fields and removing the button ripple)
+- [x] Commit
 
 ### Step 7: backup
 - [ ] Export all notebooks to one file; import restores everything
@@ -235,3 +242,5 @@ Run 1 showed only the last event, and Windows' mouse emulation after the pen lif
 - **2026-12-14:** Steps 4b and 5. Ruler: screen-fixed, moved by touch or mouse, turned with two fingers, 15 degree snap; strokes started near an edge draw straight beside it. Storage: user chose plain files over Drift (no package): JSON index plus one `PageCodec` blob per page, atomic writes, corrupt files kept aside. Library home screen (notebook switcher, sections, page grid), page screen with autosave, rename and PDF export (hand-written PDF, page rendered as one image). Pen spike deleted. Canvas widget tests now pump `CanvasView` directly. 123 tests pass, release build OK. Next: Spin 3 check, commit, step 6.
 - **2026-12-14 (later):** User: brush size changed with zoom. Strokes now take thickness in page units; eraser stays screen-sized; grain no longer scales with drawing zoom; ruler gap follows zoom. 124 tests pass.
 - **2026-12-14 (later):** User checked on the Spin 3: ruler, save on close, autosave and PDF all good. Committed steps 4b and 5. Next: step 6.
+- **2026-12-14 (later):** Step 6. User approved `file_selector`, `pasteboard` and `desktop_drop`. Insert menu for sticky notes, text, shapes and pictures; objects painted in the raster with ink; select tool now picks, drags, resizes and rotates any object; text edited in a camera-following overlay; pictures stored under `images/` and cached decoded; PDF export covers objects and gets a Save As dialog. Fixed the selection pill covering the rotate handle (caught by a widget test). 140 tests pass, profile build OK. Next: release build, Spin 3 check, commit.
+- **2026-12-14 (later):** User: Backspace did nothing in text fields (canvas shortcuts sat nearer the field than Flutter's text keys; now off while editing) and asked for no ripple on clicks (`NoSplash`). User check passed; committed step 6. Next: step 7.

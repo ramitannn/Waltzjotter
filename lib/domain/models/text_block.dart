@@ -32,4 +32,8 @@ final class TextBlock extends BoxedObject {
     color: color,
     fontSize: fontSize * t.scale,
   );
+
+  @override
+  TextBlock withBox(Box box) =>
+      TextBlock(box: box, text: text, color: color, fontSize: fontSize);
 }

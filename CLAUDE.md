@@ -8,7 +8,7 @@ Flutter Windows app: Freeform-style infinite canvas pages inside OneNote-style n
 
 - Start every session by reading `HANDOFF.md` (current step, decisions, gotchas); update its checklists and session log before ending.
 - Plan: `C:\Users\ralph\.claude\plans\hello-let-us-plan-serene-shamir.md` (outside the repo; `HANDOFF.md` is the in-repo source of truth). Architecture and layer rules: `docs/architecture.md`.
-- Ask before adding any pub package. Candidates already proposed: Riverpod, window_manager. Storage is plain files by choice; do not add Drift or SQLite.
+- Ask before adding any pub package. Added with approval: `file_selector`, `pasteboard`, `desktop_drop` (pinned at 0.8.x by a constraint: `DropTarget(onDragDone:)`). Still only proposed: Riverpod, window_manager. Storage is plain files by choice; do not add Drift or SQLite.
 - Git commits: never add a `Co-Authored-By` trailer or any Claude attribution. Commit only when asked.
 
 ## Commands
@@ -46,6 +46,7 @@ The canvas drawing pipeline (`lib/ui/canvas/canvas_view.dart`):
 - The pen's barrel button is any stylus `buttons` bit other than `kPrimaryButton`. `ToolSettings.penButton` maps it to erase, pan or lasso; a gesture keeps the tool it started with (`_gestureTool`).
 - Lasso selection: selected strokes are excluded from the raster and drawn on the live layer, so dragging them is cheap. `InkBuffer.selectionBounds` drives the floating Delete pill and is null while dragging, so nothing rebuilds per pointer move.
 - Every child of the canvas view's root `Stack` must be `Positioned`; a non-positioned child sizes the Stack and once collapsed the canvas to 0x0.
+- Boxed objects (text, sticky notes, shapes, pictures) are painted by `paintObject` (`ui/canvas/painting/object_painting.dart`) into the same raster as strokes, in page order. Pictures come from the static `CanvasImages` cache, filled through a loader the open page sets. The select tool is `InkTool.lasso`: a press on an object selects and drags it, the frame's handles resize and rotate (`ui/canvas/selection_frame.dart`, previewed on the live layer via `LiveInk.preview`, committed with `InkBuffer.replaceSelection`), and a tap on a selected note or text opens a `TextField` overlay (`InkBuffer.beginEdit` / `endEdit`; new objects are drafts until editing ends).
 - Ruler (`domain/geometry/ruler.dart`) is in screen coordinates and ignores the camera. `_onRulerPointer` claims touch and left-mouse presses on it before panning or drawing; a drawing stroke that starts within `_snapReach` of an edge has every point projected onto that edge (`_inkPoint`).
 - Palm rejection lives in `PenProximity`: touch, and the mouse events Windows emulates after a pen lift, are ignored while the pen is down or seen within 500 ms.
 - `Camera` (`lib/domain/geometry/camera.dart`) is an immutable offset plus scale held in a `ValueNotifier`. Strokes are stored in page coordinates. Brush thickness is in page units, so ink is the same size at any zoom (user's choice); the eraser radius stays in screen pixels. `Stroke.unit` (1 / zoom at drawing time) still scales screen-pixel tolerances: smoothing, prediction, speed thinning. Grain size is in page units.

@@ -26,6 +26,8 @@ abstract final class AppTheme {
         surface: AppColors.canvas,
       ),
       scaffoldBackgroundColor: AppColors.canvas,
+      // Plain clicks: no ripple circle spreading from buttons.
+      splashFactory: NoSplash.splashFactory,
     );
   }
 }

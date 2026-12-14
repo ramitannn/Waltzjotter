@@ -62,4 +62,13 @@ final class ShapeObj extends BoxedObject {
     strokeWidth: strokeWidth * t.scale,
     fillColor: fillColor,
   );
+
+  @override
+  ShapeObj withBox(Box box) => ShapeObj(
+    box: box,
+    kind: kind,
+    strokeColor: strokeColor,
+    strokeWidth: strokeWidth,
+    fillColor: fillColor,
+  );
 }

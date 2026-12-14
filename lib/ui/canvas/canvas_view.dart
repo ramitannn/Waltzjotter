@@ -1,6 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
+
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_selector/file_selector.dart';
 
 import 'package:flutter/gestures.dart'
     show
@@ -17,6 +22,9 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
+import 'package:pasteboard/pasteboard.dart';
+import 'package:waltzjotter/data/repositories/library_repository.dart';
+import 'package:waltzjotter/domain/geometry/box.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
 import 'package:waltzjotter/domain/geometry/ruler.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
@@ -24,7 +32,10 @@ import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/ui/canvas/ink_buffer.dart';
 import 'package:waltzjotter/ui/canvas/input/pen_proximity.dart';
 import 'package:waltzjotter/ui/canvas/live_ink.dart';
+import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
+import 'package:waltzjotter/ui/canvas/painting/object_painting.dart';
 import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
+import 'package:waltzjotter/ui/canvas/selection_frame.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 import 'package:waltzjotter/ui/canvas/zoom_indicator.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
@@ -41,7 +52,13 @@ import 'package:waltzjotter/ui/palette/tool_palette.dart';
 /// With the ruler shown, touch or mouse on it moves and turns it, and
 /// strokes started near an edge draw straight along it.
 class CanvasView extends StatefulWidget {
-  const CanvasView({super.key, this.page, this.onEdited, this.header});
+  const CanvasView({
+    super.key,
+    this.page,
+    this.onEdited,
+    this.header,
+    this.onSaveImage,
+  });
 
   /// The page to edit; a new empty one when null.
   final PageContent? page;
@@ -51,6 +68,10 @@ class CanvasView extends StatefulWidget {
 
   /// Shown top left, e.g. a back button and the page title.
   final Widget? header;
+
+  /// Stores a picture (PNG, JPEG, GIF or WebP bytes) and returns its image
+  /// id. Null disables inserting images.
+  final String Function(Uint8List bytes)? onSaveImage;
 
   @override
   State<CanvasView> createState() => _CanvasViewState();
@@ -147,6 +168,9 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     _wheelTicker.dispose();
     _camera.dispose();
     _ruler.dispose();
+    _editText.dispose();
+    _editFocus.dispose();
+    _canvasFocus.dispose();
     _ink.dispose();
     super.dispose();
   }
@@ -299,7 +323,10 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   // Pointer routing.
 
   void _onPointer(PointerEvent e) {
-    if (e is PointerDownEvent) _closePicker();
+    if (e is PointerDownEvent) {
+      _closePicker();
+      _endEdit();
+    }
     switch (e.kind) {
       case PointerDeviceKind.stylus:
       case PointerDeviceKind.invertedStylus:
@@ -405,11 +432,31 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
             ..beginErase(_settings.eraserMode)
             ..eraseAt(page, eraserRadius / cam.scale);
         case InkTool.lasso:
-          if (_ink.selectionContains(page, _selectionSlop / cam.scale)) {
+          _moveStart = null;
+          _frameDrag = null;
+          _tapOnSelection = false;
+          _downAt = e.localPosition;
+          final handle = _ink.hasSelection
+              ? handleAt(
+                  e.localPosition,
+                  selectionFrame(_ink.selected),
+                  cam,
+                  _handleReach,
+                )
+              : null;
+          final slop = _selectionSlop / cam.scale;
+          if (handle != null) {
+            _frameDrag = (handle: handle, from: page);
+          } else if (_ink.selectionContains(page, slop)) {
+            _tapOnSelection = true;
+            _moveStart = page;
+            _ink.beginMove();
+          } else if (_ink.hitObject(page, slop) case final hit?) {
+            // Press on an object: select it and drag it straight away.
+            _ink.select([hit]);
             _moveStart = page;
             _ink.beginMove();
           } else {
-            _moveStart = null;
             _ink.beginLasso(e.localPosition);
           }
         case InkTool.pen ||
@@ -449,11 +496,39 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
           }
         case InkTool.lasso:
           final start = _moveStart;
-          if (start != null) {
+          final drag = _frameDrag;
+          if (drag != null) {
+            if (e is PointerMoveEvent) {
+              _ink.previewSelection(switch (drag.handle) {
+                FrameHandle.resize => resizedCopies(_ink.selected, page),
+                FrameHandle.rotate => rotatedCopies(
+                  _ink.selected,
+                  drag.from,
+                  page,
+                ),
+              });
+            } else if (ended) {
+              _frameDrag = null;
+              final preview = _ink.live.preview;
+              if (preview != null) {
+                _ink.replaceSelection(preview);
+              } else {
+                _ink.previewSelection(null);
+              }
+            }
+          } else if (start != null) {
             if (e is PointerMoveEvent) {
               _ink.moveSelection(page - start);
             } else if (ended) {
               _ink.endMove();
+              // A tap on an already selected note or text edits it.
+              final tap = (e.localPosition - _downAt).distance < 4;
+              if (tap && _tapOnSelection && e is PointerUpEvent) {
+                if (_ink.selected case [final BoxedObject b]
+                    when b is TextBlock || b is StickyNote) {
+                  _startEdit(b);
+                }
+              }
             }
           } else if (e is PointerMoveEvent) {
             _ink.extendLasso(e.localPosition);
@@ -486,6 +561,250 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
 
   /// Lasso drag start in page coordinates when moving the selection.
   Offset? _moveStart;
+
+  /// Handle being dragged, and the page point the drag started at.
+  ({FrameHandle handle, Offset from})? _frameDrag;
+
+  /// Screen pixels around a handle that still grab it.
+  static const double _handleReach = 14;
+
+  /// Where the lasso tool's press landed, and whether it was on an
+  /// existing selection (a tap there edits text).
+  Offset _downAt = Offset.zero;
+  bool _tapOnSelection = false;
+
+  // Inserting objects.
+
+  /// Colour for new text and shapes: the current tool's, or the pen's.
+  int get _insertColor =>
+      (_settings.tool.draws ? _settings.color : _settings.colorOf(InkTool.pen))
+          .toARGB32();
+
+  /// Page point at the middle of the window.
+  Offset get _viewCentre =>
+      _toPage(Offset(_viewport.width / 2, _viewport.height / 2));
+
+  /// A box of page size [w] x [h] centred on page point [c].
+  static Box _boxAt(Offset c, double w, double h) =>
+      Box(x: c.dx - w / 2, y: c.dy - h / 2, width: w, height: h);
+
+  /// Switches to the select tool, which owns moving and resizing.
+  void _useSelectTool() {
+    if (_settings.tool != InkTool.lasso) {
+      _onSettings(_settings.withTool(InkTool.lasso));
+    }
+  }
+
+  void _insertSticky() {
+    _useSelectTool();
+    _startEdit(
+      StickyNote(
+        box: _boxAt(_viewCentre, 220, 220),
+        color: AppColors.stickyNotes.first.toARGB32(),
+      ),
+    );
+  }
+
+  void _insertText() {
+    _useSelectTool();
+    _startEdit(
+      fitText(
+        TextBlock(
+          box: _boxAt(_viewCentre, 320, 30),
+          text: '',
+          color: _insertColor,
+          fontSize: 20,
+        ),
+      ),
+    );
+  }
+
+  void _insertShape(ShapeKind kind) {
+    _useSelectTool();
+    final line = kind == ShapeKind.line || kind == ShapeKind.arrow;
+    _ink.insert(
+      ShapeObj(
+        box: _boxAt(_viewCentre, line ? 200 : 160, line ? 0 : 120),
+        kind: kind,
+        strokeColor: _insertColor,
+        strokeWidth: 3,
+      ),
+    );
+  }
+
+  void _tell(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Longest side of a newly placed picture, in page units.
+  static const double _imageSide = 480;
+
+  /// Decodes [bytes], stores them and places the picture centred on
+  /// screen point [at] (the window's middle when null).
+  Future<void> _insertImage(Uint8List bytes, {Offset? at}) async {
+    final save = widget.onSaveImage;
+    if (save == null) return;
+    final String id;
+    final double w;
+    final double h;
+    try {
+      final image = await CanvasImages.decodeImage(bytes);
+      var stored = bytes;
+      // Clipboard pictures arrive as BMP; keep them as PNG instead.
+      if (LibraryRepository.imageExtension(bytes) == null) {
+        final png = await image.toByteData(format: ImageByteFormat.png);
+        stored = png!.buffer.asUint8List();
+      }
+      id = save(stored);
+      CanvasImages.put(id, image);
+      w = image.width.toDouble();
+      h = image.height.toDouble();
+    } on Exception {
+      _tell('That picture could not be read.');
+      return;
+    }
+    if (!mounted) return;
+    final k = math.min(1, _imageSide / math.max(w, h));
+    _useSelectTool();
+    _ink.insert(
+      ImageObj(
+        box: _boxAt(at == null ? _viewCentre : _toPage(at), w * k, h * k),
+        imageId: id,
+      ),
+    );
+  }
+
+  static const _imageTypes = XTypeGroup(
+    label: 'Pictures',
+    extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
+  );
+
+  Future<void> _pickImage() async {
+    final file = await openFile(acceptedTypeGroups: const [_imageTypes]);
+    if (file != null) await _insertImage(await file.readAsBytes());
+  }
+
+  /// Ctrl+V: a copied picture, or a copied picture file.
+  Future<void> _paste() async {
+    if (widget.onSaveImage == null) return;
+    final image = await Pasteboard.image;
+    if (image != null) return _insertImage(image);
+    for (final path in await Pasteboard.files()) {
+      if (_isImagePath(path)) {
+        return _insertImage(await File(path).readAsBytes());
+      }
+    }
+  }
+
+  static bool _isImagePath(String path) {
+    final dot = path.lastIndexOf('.');
+    return dot >= 0 &&
+        _imageTypes.extensions!.contains(path.substring(dot + 1).toLowerCase());
+  }
+
+  Future<void> _onDrop(DropDoneDetails d) async {
+    var at = d.localPosition;
+    for (final f in d.files) {
+      if (!_isImagePath(f.path)) continue;
+      await _insertImage(await f.readAsBytes(), at: at);
+      at += const Offset(24, 24);
+    }
+  }
+
+  // Text editing.
+
+  final _editText = TextEditingController();
+  final _editFocus = FocusNode();
+  final _canvasFocus = FocusNode();
+
+  void _startEdit(BoxedObject o) {
+    _ink.beginEdit(o);
+    _editText.text = switch (o) {
+      TextBlock(:final text) || StickyNote(:final text) => text,
+      _ => '',
+    };
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _editFocus.requestFocus();
+    });
+  }
+
+  /// Ends text editing, if any. Empty text blocks are removed.
+  void _endEdit() {
+    final o = _ink.editing;
+    if (o == null) return;
+    final text = _editText.text;
+    final BoxedObject? result = switch (o) {
+      TextBlock() when text.trim().isEmpty => null,
+      TextBlock() when text == o.text => o,
+      TextBlock() => fitText(o.copyWith(text: text)),
+      StickyNote() when text == o.text => o,
+      StickyNote() => o.copyWith(text: text),
+      _ => o,
+    };
+    _ink.endEdit(result);
+    if (result != null) _ink.select([result]);
+    setState(() {});
+    _canvasFocus.requestFocus();
+  }
+
+  /// The text field over the object being edited, following the camera.
+  Widget _editOverlay() {
+    final o = _ink.editing;
+    if (o == null) {
+      return const Positioned(left: 0, top: 0, child: SizedBox.shrink());
+    }
+    final box = o.box;
+    final field = TextField(
+      controller: _editText,
+      focusNode: _editFocus,
+      maxLines: null,
+      style: o is TextBlock ? textStyle(o) : stickyStyle(),
+      decoration: const InputDecoration.collapsed(hintText: 'Type here'),
+    );
+    return Positioned.fill(
+      child: ListenableBuilder(
+        listenable: _camera,
+        builder: (context, _) {
+          final cam = _cam;
+          return Transform(
+            transform: Matrix4.identity()
+              ..translateByDouble(cam.x, cam.y, 0, 1)
+              ..scaleByDouble(cam.scale, cam.scale, 1, 1)
+              ..translateByDouble(box.centreX, box.centreY, 0, 1)
+              ..rotateZ(box.rotation)
+              ..translateByDouble(-box.width / 2, -box.height / 2, 0, 1),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): _endEdit,
+                },
+                child: switch (o) {
+                  StickyNote(:final color) => Container(
+                    width: box.width,
+                    height: box.height,
+                    padding: const EdgeInsets.all(kStickyPadding),
+                    decoration: BoxDecoration(
+                      color: Color(color),
+                      borderRadius: BorderRadius.circular(4),
+                      boxShadow: const [
+                        BoxShadow(blurRadius: 8, color: Color(0x33000000)),
+                      ],
+                    ),
+                    child: field,
+                  ),
+                  _ => SizedBox(width: box.width, child: field),
+                },
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   void _onTouch(PointerEvent e) {
     if (e is PointerDownEvent) {
@@ -569,42 +888,71 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     if (bounds == null) {
       return const Positioned(left: 0, top: 0, child: SizedBox.shrink());
     }
-    final tl = _cam.toScreen(bounds.left, bounds.top);
-    final br = _cam.toScreen(bounds.right, bounds.bottom);
-    final centreX = (tl.x + br.x) / 2;
+    // Clear of the frame and its handles, so it never covers one.
+    final frame = selectionFrame(_ink.selected);
+    final points = [
+      ...frameCorners(frame, _cam),
+      for (final h in FrameHandle.values) handlePosition(h, frame, _cam),
+    ];
+    final ys = points.map((p) => p.dy);
+    final centreX = points.take(4).fold(0.0, (x, p) => x + p.dx) / 4;
     // Above the selection, or below it if it would leave the window.
-    final above = tl.y - 52;
-    final top = above >= 8 ? above : br.y + 12;
+    final above = ys.reduce(math.min) - 52;
+    final top = above >= 8 ? above : ys.reduce(math.max) + 16;
     // A wide slot centred on the selection; the pill sizes itself inside.
     return Positioned(
-      left: centreX - 120,
+      left: centreX - 180,
       top: top,
-      width: 240,
+      width: 360,
       child: Center(
         child: Material(
           color: AppColors.ink,
           shape: const StadiumBorder(),
           elevation: 3,
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: _ink.deleteSelection,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.delete_outline, size: 18, color: AppColors.chrome),
-                  SizedBox(width: 6),
-                  Text(
-                    'Delete',
-                    style: TextStyle(
-                      color: AppColors.chrome,
-                      fontWeight: FontWeight.w600,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_ink.selected case [final StickyNote note])
+                for (final c in AppColors.stickyNotes)
+                  Semantics(
+                    button: true,
+                    label: 'Note colour',
+                    child: GestureDetector(
+                      onTap: () => _ink.replaceSelection([
+                        note.copyWith(color: c.toARGB32()),
+                      ]),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: CircleAvatar(radius: 9, backgroundColor: c),
+                      ),
                     ),
                   ),
-                ],
+              InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: _ink.deleteSelection,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: AppColors.chrome,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Delete',
+                        style: TextStyle(
+                          color: AppColors.chrome,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -624,120 +972,168 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     }
 
     return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
-            _ink.undo,
-        const SingleActivator(LogicalKeyboardKey.keyY, control: true):
-            _ink.redo,
-        const SingleActivator(
-          LogicalKeyboardKey.keyZ,
-          control: true,
-          shift: true,
-        ): _ink.redo,
-        const SingleActivator(LogicalKeyboardKey.delete): _ink.deleteSelection,
-        const SingleActivator(LogicalKeyboardKey.backspace):
-            _ink.deleteSelection,
-        const SingleActivator(LogicalKeyboardKey.escape): _ink.clearSelection,
-      },
+      // Off while typing: these sit nearer the text field than Flutter's
+      // text editing keys, so Backspace, Ctrl+Z and Ctrl+V would never
+      // reach it.
+      bindings: _ink.editing != null
+          ? const {}
+          : {
+              const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+                  _ink.undo,
+              const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+                  _ink.redo,
+              const SingleActivator(
+                LogicalKeyboardKey.keyZ,
+                control: true,
+                shift: true,
+              ): _ink.redo,
+              const SingleActivator(LogicalKeyboardKey.delete):
+                  _ink.deleteSelection,
+              const SingleActivator(LogicalKeyboardKey.backspace):
+                  _ink.deleteSelection,
+              const SingleActivator(LogicalKeyboardKey.escape):
+                  _ink.clearSelection,
+              const SingleActivator(
+                LogicalKeyboardKey.keyV,
+                control: true,
+              ): () =>
+                  unawaited(_paste()),
+            },
       child: Focus(
+        focusNode: _canvasFocus,
         autofocus: true,
         child: Scaffold(
-          body: Stack(
-            children: [
-              Positioned.fill(
-                child: Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: _onPointer,
-                  onPointerMove: _onPointer,
-                  onPointerUp: _onPointer,
-                  onPointerCancel: _onPointer,
-                  onPointerHover: _onPointer,
-                  onPointerPanZoomStart: _onPanZoomStart,
-                  onPointerPanZoomUpdate: _onPanZoomUpdate,
-                  onPointerSignal: _onSignal,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: _CommittedPainter(_ink, _camera),
+          body: DropTarget(
+            enable: widget.onSaveImage != null,
+            onDragDone: (d) => unawaited(_onDrop(d)),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: _onPointer,
+                    onPointerMove: _onPointer,
+                    onPointerUp: _onPointer,
+                    onPointerCancel: _onPointer,
+                    onPointerHover: _onPointer,
+                    onPointerPanZoomStart: _onPanZoomStart,
+                    onPointerPanZoomUpdate: _onPanZoomUpdate,
+                    onPointerSignal: _onSignal,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            painter: _CommittedPainter(_ink, _camera),
+                          ),
                         ),
-                      ),
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: _LivePainter(_ink, _camera, _pixelRatio),
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            painter: _LivePainter(_ink, _camera, _pixelRatio),
+                          ),
                         ),
+                        RepaintBoundary(
+                          child: CustomPaint(painter: _RulerPainter(_ruler)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: _paletteLeft ? 20 : null,
+                  right: _paletteLeft ? null : 20,
+                  // Below the top bar, so the two never overlap; the palette
+                  // scales down to fit short windows.
+                  top: 72,
+                  bottom: 16,
+                  child: Center(
+                    child: Transform.translate(
+                      offset: _paletteDrag,
+                      child: ToolPalette(
+                        settings: _settings,
+                        onChanged: _onSettings,
+                        history: _ink.history,
+                        onUndo: _ink.undo,
+                        onRedo: _ink.redo,
+                        onPickColor: () =>
+                            setState(() => _pickerOpen = !_pickerOpen),
+                        onDragUpdate: _onPaletteDrag,
+                        onDragEnd: _onPaletteDragEnd,
+                        dockedLeft: _paletteLeft,
+                        pickerOpen: _pickerOpen,
                       ),
-                      RepaintBoundary(
-                        child: CustomPaint(painter: _RulerPainter(_ruler)),
+                    ),
+                  ),
+                ),
+                if (_pickerOpen)
+                  Positioned(
+                    left: _paletteLeft ? 110 : null,
+                    right: _paletteLeft ? null : 110,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: ColorPickerPanel(
+                        color: _settings.color,
+                        onChanged: (c) => _onSettings(_settings.withColor(c)),
+                        onClose: _closePicker,
                       ),
+                    ),
+                  ),
+                Positioned(
+                  right: 16,
+                  top: 16,
+                  child: _TopBar(
+                    ink: _ink,
+                    settings: _settings,
+                    onSettings: _onSettings,
+                    rulerShown: _ruler.value != null,
+                    onToggleRuler: _toggleRuler,
+                    insertItems: [
+                      (
+                        'Sticky note',
+                        Icons.sticky_note_2_outlined,
+                        _insertSticky,
+                      ),
+                      ('Text', Icons.title, _insertText),
+                      (
+                        'Rectangle',
+                        Icons.crop_square,
+                        () => _insertShape(ShapeKind.rectangle),
+                      ),
+                      (
+                        'Ellipse',
+                        Icons.circle_outlined,
+                        () => _insertShape(ShapeKind.ellipse),
+                      ),
+                      (
+                        'Line',
+                        Icons.horizontal_rule,
+                        () => _insertShape(ShapeKind.line),
+                      ),
+                      (
+                        'Arrow',
+                        Icons.arrow_right_alt,
+                        () => _insertShape(ShapeKind.arrow),
+                      ),
+                      if (widget.onSaveImage != null)
+                        ('Picture…', Icons.image_outlined, _pickImage),
                     ],
                   ),
                 ),
-              ),
-              Positioned(
-                left: _paletteLeft ? 20 : null,
-                right: _paletteLeft ? null : 20,
-                // Below the top bar, so the two never overlap; the palette
-                // scales down to fit short windows.
-                top: 72,
-                bottom: 16,
-                child: Center(
-                  child: Transform.translate(
-                    offset: _paletteDrag,
-                    child: ToolPalette(
-                      settings: _settings,
-                      onChanged: _onSettings,
-                      history: _ink.history,
-                      onUndo: _ink.undo,
-                      onRedo: _ink.redo,
-                      onPickColor: () =>
-                          setState(() => _pickerOpen = !_pickerOpen),
-                      onDragUpdate: _onPaletteDrag,
-                      onDragEnd: _onPaletteDragEnd,
-                      dockedLeft: _paletteLeft,
-                      pickerOpen: _pickerOpen,
-                    ),
-                  ),
-                ),
-              ),
-              if (_pickerOpen)
+                if (widget.header != null)
+                  Positioned(left: 16, top: 16, child: widget.header!),
                 Positioned(
-                  left: _paletteLeft ? 110 : null,
-                  right: _paletteLeft ? null : 110,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: ColorPickerPanel(
-                      color: _settings.color,
-                      onChanged: (c) => _onSettings(_settings.withColor(c)),
-                      onClose: _closePicker,
-                    ),
-                  ),
+                  left: 16,
+                  bottom: 16,
+                  child: ZoomIndicator(camera: _camera, onReset: _resetZoom),
                 ),
-              Positioned(
-                right: 16,
-                top: 16,
-                child: _TopBar(
-                  ink: _ink,
-                  settings: _settings,
-                  onSettings: _onSettings,
-                  rulerShown: _ruler.value != null,
-                  onToggleRuler: _toggleRuler,
+                ListenableBuilder(
+                  listenable: Listenable.merge([_ink.selectionBounds, _camera]),
+                  builder: (context, _) => _selectionActions(),
                 ),
-              ),
-              if (widget.header != null)
-                Positioned(left: 16, top: 16, child: widget.header!),
-              Positioned(
-                left: 16,
-                bottom: 16,
-                child: ZoomIndicator(camera: _camera, onReset: _resetZoom),
-              ),
-              ListenableBuilder(
-                listenable: Listenable.merge([_ink.selectionBounds, _camera]),
-                builder: (context, _) => _selectionActions(),
-              ),
-            ],
+                _editOverlay(),
+              ],
+            ),
           ),
         ),
       ),
@@ -752,6 +1148,7 @@ class _TopBar extends StatelessWidget {
     required this.onSettings,
     required this.rulerShown,
     required this.onToggleRuler,
+    required this.insertItems,
   });
 
   final InkBuffer ink;
@@ -760,10 +1157,29 @@ class _TopBar extends StatelessWidget {
   final bool rulerShown;
   final VoidCallback onToggleRuler;
 
+  /// Insert menu entries: label, icon, action.
+  final List<(String, IconData, VoidCallback)> insertItems;
+
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
+        PopupMenuButton<VoidCallback>(
+          tooltip: 'Insert',
+          icon: const Icon(Icons.add_box_outlined),
+          onSelected: (action) => action(),
+          itemBuilder: (context) => [
+            for (final (label, icon, action) in insertItems)
+              PopupMenuItem(
+                value: action,
+                child: ListTile(
+                  leading: Icon(icon),
+                  title: Text(label),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+          ],
+        ),
         IconButton(
           tooltip: rulerShown ? 'Hide ruler' : 'Ruler',
           isSelected: rulerShown,
@@ -903,34 +1319,38 @@ class _LivePainter extends CustomPainter {
     }
   }
 
-  /// Selected strokes (offset while dragging) and a dashed frame round them.
+  /// Selected objects (offset while dragging, or their preview while
+  /// resizing or rotating), a dashed frame round them and its handles.
   void _paintSelection(Canvas canvas, Camera cam, double dpr, LiveInk live) {
     final offset = live.selectionOffset;
-    var bounds = live.selected.first.bounds;
+    final shown = live.preview ?? live.selected;
     canvas.save();
     _applyCamera(canvas, cam);
     canvas.translate(offset.dx, offset.dy);
     final map = _screenMap(cam, dpr, offset);
-    for (final s in live.selected) {
-      paintStroke(canvas, s, map);
-      bounds = bounds.union(s.bounds);
+    for (final o in shown) {
+      paintObject(canvas, o, map);
     }
     canvas.restore();
 
-    final tl = cam.toScreen(bounds.left + offset.dx, bounds.top + offset.dy);
-    final br = cam.toScreen(
-      bounds.right + offset.dx,
-      bounds.bottom + offset.dy,
-    );
-    final frame = Rect.fromLTRB(tl.x, tl.y, br.x, br.y).inflate(6);
-    _dashedRect(canvas, frame, _selectionLine);
+    final frame = selectionFrame(shown).translate(offset.dx, offset.dy);
+    final corners = frameCorners(frame, cam);
+    _dashed(canvas, corners, _selectionLine);
+    for (final h in FrameHandle.values) {
+      final at = handlePosition(h, frame, cam);
+      canvas
+        ..drawCircle(at, 6, Paint()..color = AppColors.chrome)
+        ..drawCircle(at, 6, _selectionLine);
+    }
   }
 
-  static void _dashedRect(Canvas canvas, Rect r, Paint paint) {
+  /// A dashed closed outline through [points].
+  static void _dashed(Canvas canvas, List<Offset> points, Paint paint) {
     const dash = 6.0;
     const gap = 4.0;
     void line(Offset a, Offset b) {
       final length = (b - a).distance;
+      if (length == 0) return;
       final dir = (b - a) / length;
       for (var d = 0.0; d < length; d += dash + gap) {
         canvas.drawLine(
@@ -941,10 +1361,9 @@ class _LivePainter extends CustomPainter {
       }
     }
 
-    line(r.topLeft, r.topRight);
-    line(r.topRight, r.bottomRight);
-    line(r.bottomRight, r.bottomLeft);
-    line(r.bottomLeft, r.topLeft);
+    for (var i = 0; i < points.length; i++) {
+      line(points[i], points[(i + 1) % points.length]);
+    }
   }
 
   @override

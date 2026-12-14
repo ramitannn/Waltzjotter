@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:waltzjotter/data/services/page_codec.dart';
 import 'package:waltzjotter/domain/models/library.dart';
@@ -11,6 +12,7 @@ import 'package:waltzjotter/domain/models/page_content.dart';
 /// - `library.json`: every notebook, section and page title, in order.
 /// - `pages/<id>.wjp`: one [PageCodec] blob per page, read only when the
 ///   page opens.
+/// - `images/<id>.<ext>`: pictures placed on pages, by image id.
 ///
 /// Every write goes to a temporary file that then replaces the real one,
 /// so a crash mid-write never leaves a half-written file. A file that
@@ -228,6 +230,49 @@ class LibraryRepository {
     _writeAtomic(_pageFile(page), PageCodec.encode(content));
     page.modified = DateTime.now();
     saveIndex();
+  }
+
+  // Images.
+
+  /// Image ids are file names under `images/`: a [newId] plus extension.
+  static final _imageId = RegExp(r'^[a-z0-9]+\.(png|jpg|gif|webp)$');
+
+  /// Stores [bytes] (PNG, JPEG, GIF or WebP; see [imageExtension]) and
+  /// returns the image id an `ImageObj` refers to.
+  String saveImage(Uint8List bytes) {
+    final ext = imageExtension(bytes);
+    if (ext == null) throw const FormatException('Not a supported image');
+    final id = '${newId()}.$ext';
+    _writeAtomic(File(_path('images', id)), bytes);
+    return id;
+  }
+
+  /// The image's bytes, or null if [id] is malformed or missing.
+  Uint8List? loadImage(String id) {
+    if (!_imageId.hasMatch(id)) return null;
+    final f = File(_path('images', id));
+    return f.existsSync() ? f.readAsBytesSync() : null;
+  }
+
+  /// File extension for an image format storage accepts, from its first
+  /// bytes; null for anything else (BMP included: convert it first).
+  static String? imageExtension(Uint8List b) {
+    bool starts(List<int> magic, [int at = 0]) {
+      if (b.length < at + magic.length) return false;
+      for (var i = 0; i < magic.length; i++) {
+        if (b[at + i] != magic[i]) return false;
+      }
+      return true;
+    }
+
+    if (starts(const [0x89, 0x50, 0x4E, 0x47])) return 'png';
+    if (starts(const [0xFF, 0xD8, 0xFF])) return 'jpg';
+    if (starts(const [0x47, 0x49, 0x46, 0x38])) return 'gif';
+    if (starts(const [0x52, 0x49, 0x46, 0x46]) &&
+        starts(const [0x57, 0x45, 0x42, 0x50], 8)) {
+      return 'webp';
+    }
+    return null;
   }
 
   // Files.

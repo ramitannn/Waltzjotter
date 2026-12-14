@@ -5,12 +5,14 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/data/services/pdf_writer.dart';
 import 'package:waltzjotter/domain/geometry/bounds.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
-import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
+import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
+import 'package:waltzjotter/ui/canvas/painting/object_painting.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 
-/// The page's ink as a one-page PDF, cropped to the ink plus a margin, on
-/// paper colour. Null when the page has no ink.
+/// The page as a one-page PDF, cropped to its content plus a margin, on
+/// paper colour. Null when the page is empty.
 ///
 /// Rendered at [pixelsPerUnit] image pixels per page unit, less if the
 /// longer side would pass [maxSide] pixels. One page unit prints as one
@@ -21,10 +23,13 @@ Future<Uint8List?> pagePdf(
   int maxSide = 6000,
 }) async {
   Bounds? ink;
-  for (final s in page.strokes) {
-    ink = ink?.union(s.bounds) ?? s.bounds;
+  for (final o in page.objects) {
+    ink = ink?.union(o.bounds) ?? o.bounds;
   }
   if (ink == null) return null;
+  await CanvasImages.ensure(
+    page.objects.whereType<ImageObj>().map((i) => i.imageId),
+  );
   final area = ink.inflate(32);
   final w = area.right - area.left;
   final h = area.bottom - area.top;
@@ -38,8 +43,8 @@ Future<Uint8List?> pagePdf(
     ..scale(scale)
     ..translate(-area.left, -area.top);
   final map = (scale: scale, dx: -area.left * scale, dy: -area.top * scale);
-  for (final s in page.strokes) {
-    paintStroke(canvas, s, map);
+  for (final o in page.objects) {
+    paintObject(canvas, o, map);
   }
   final picture = recorder.endRecording();
   final image = await picture.toImage(width, height);

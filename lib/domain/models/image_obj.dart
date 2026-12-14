@@ -10,4 +10,7 @@ final class ImageObj extends BoxedObject {
   @override
   ImageObj transformed(Similarity t) =>
       ImageObj(box: box.transformed(t), imageId: imageId);
+
+  @override
+  ImageObj withBox(Box box) => ImageObj(box: box, imageId: imageId);
 }

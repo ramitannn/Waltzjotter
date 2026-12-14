@@ -12,4 +12,7 @@ sealed class BoxedObject extends CanvasObject {
 
   @override
   void translate(double dx, double dy) => box = box.translate(dx, dy);
+
+  /// A copy in a new frame; this object is unchanged.
+  BoxedObject withBox(Box box);
 }

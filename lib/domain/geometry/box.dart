@@ -35,6 +35,62 @@ final class Box {
     return Bounds(centreX - hw, centreY - hh, centreX + hw, centreY + hh);
   }
 
+  /// Whether page point ([px], [py]) is inside, allowing [slop] around.
+  bool contains(double px, double py, [double slop = 0]) {
+    final c = math.cos(rotation);
+    final s = math.sin(rotation);
+    final dx = px - centreX;
+    final dy = py - centreY;
+    // Into the box's own frame: rotate back by its rotation.
+    final lx = dx * c + dy * s;
+    final ly = -dx * s + dy * c;
+    return lx.abs() <= width / 2 + slop && ly.abs() <= height / 2 + slop;
+  }
+
+  /// This box with its bottom-right corner dragged to page point
+  /// ([px], [py]) and its top-left corner fixed, in its own rotated frame.
+  /// [keepAspect] scales uniformly; [keepHeight] changes only the width
+  /// (lines). Never smaller than [minSize].
+  Box resizeCorner(
+    double px,
+    double py, {
+    bool keepAspect = false,
+    bool keepHeight = false,
+    double minSize = 8,
+  }) {
+    final c = math.cos(rotation);
+    final s = math.sin(rotation);
+    // Fixed top-left corner in page coordinates.
+    final ox = centreX - (width / 2) * c + (height / 2) * s;
+    final oy = centreY - (width / 2) * s - (height / 2) * c;
+    final lx = (px - ox) * c + (py - oy) * s;
+    final ly = -(px - ox) * s + (py - oy) * c;
+    var w = math.max(minSize, lx);
+    var h = keepHeight ? height : math.max(minSize, ly);
+    if (keepAspect && width > 0 && height > 0) {
+      final k = math.max(w / width, h / height);
+      w = width * k;
+      h = height * k;
+    }
+    final cx = ox + (w / 2) * c - (h / 2) * s;
+    final cy = oy + (w / 2) * s + (h / 2) * c;
+    return Box(
+      x: cx - w / 2,
+      y: cy - h / 2,
+      width: w,
+      height: h,
+      rotation: rotation,
+    );
+  }
+
+  Box withHeight(double h) => Box(
+    x: x,
+    y: centreY - h / 2,
+    width: width,
+    height: h,
+    rotation: rotation,
+  );
+
   Box translate(double dx, double dy) => Box(
     x: x + dx,
     y: y + dy,

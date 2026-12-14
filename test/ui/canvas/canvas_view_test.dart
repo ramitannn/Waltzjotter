@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/domain/geometry/ruler.dart';
+import 'package:waltzjotter/domain/models/canvas_object.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/ui/canvas/canvas_view.dart';
 
@@ -205,6 +209,96 @@ void main() {
     final widths = page.strokes.map((s) => s.maxWidth).toList();
     expect(widths, hasLength(2));
     expect(widths[1], widths[0]);
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  Future<void> insert(WidgetTester tester, String item) async {
+    await tester.tap(find.byTooltip('Insert'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(item));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> mouseDrag(WidgetTester tester, Offset from, Offset to) async {
+    final mouse = await tester.startGesture(
+      from,
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var t = 0.25; t <= 1; t += 0.25) {
+      await mouse.moveTo(Offset.lerp(from, to, t)!);
+    }
+    await mouse.up();
+    await tester.pump();
+  }
+
+  testWidgets('a sticky note is typed into, kept, and edited by a tap', (
+    tester,
+  ) async {
+    final page = PageContent();
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await insert(tester, 'Sticky note');
+    expect(page.objects, isEmpty); // a draft until editing ends
+
+    await tester.enterText(find.byType(TextField), 'Hello!');
+    // Real key presses reach the field, not the canvas shortcuts.
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    final note = page.objects.single as StickyNote;
+    expect(note.text, 'Hello');
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Delete'), findsOneWidget); // selected
+
+    // Tap the selected note: editing again, with its text.
+    await mouseDrag(tester, const Offset(400, 300), const Offset(400, 300));
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Hello'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('empty text is not added', (tester) async {
+    final page = PageContent();
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await insert(tester, 'Text');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(page.objects, isEmpty);
+  });
+
+  testWidgets('a shape resizes and rotates by its handles, undoably', (
+    tester,
+  ) async {
+    final page = PageContent();
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await insert(tester, 'Rectangle');
+    // 160 x 120 centred on (400, 300): bottom-right corner at (480, 360).
+    await mouseDrag(tester, const Offset(480, 360), const Offset(540, 400));
+    var box = (page.objects.single as ShapeObj).box;
+    expect([box.x, box.y, box.width, box.height], [320, 240, 220, 160]);
+
+    // Rotate knob sits above the top edge's middle: (430, 240 - 28).
+    await mouseDrag(tester, const Offset(430, 212), const Offset(600, 320));
+    box = (page.objects.single as ShapeObj).box;
+    expect(box.rotation, closeTo(math.pi / 2, 1e-6));
+
+    await tester.tap(find.byTooltip('Undo (Ctrl+Z)'));
+    await tester.pump();
+    expect((page.objects.single as ShapeObj).box.rotation, 0);
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('pressing on an object with the select tool drags it', (
+    tester,
+  ) async {
+    final page = PageContent();
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await insert(tester, 'Ellipse');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape); // deselect
+    await tester.pump();
+    await mouseDrag(tester, const Offset(400, 300), const Offset(450, 320));
+    final box = (page.objects.single as ShapeObj).box;
+    expect([box.centreX, box.centreY], [450, 320]);
     await tester.pump(const Duration(milliseconds: 200));
   });
 }

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/domain/geometry/bounds.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
+import 'package:waltzjotter/ui/canvas/painting/object_painting.dart';
 import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 
 /// Committed ink rasterised at one camera, with a margin around the
@@ -23,11 +24,11 @@ class InkRaster {
     this.marginPx,
   );
 
-  /// Rasterises [strokes] (page coordinates, bottom to top) as seen
-  /// through [camera]. Only strokes overlapping the raster are drawn.
+  /// Rasterises [objects] (page coordinates, bottom to top) as seen
+  /// through [camera]. Only objects overlapping the raster are drawn.
   /// [resolution] below 1 renders fewer pixels, for use while moving.
   factory InkRaster.take(
-    Iterable<Stroke> strokes,
+    Iterable<CanvasObject> objects,
     Camera camera,
     Size viewport,
     double devicePixelRatio, {
@@ -55,8 +56,8 @@ class InkRaster {
     final recorder = ui.PictureRecorder();
     final canvas = _pageTransform(Canvas(recorder), camera, ratio, margin);
     final map = _pageMap(camera, ratio, margin);
-    for (final s in strokes) {
-      if (s.bounds.overlaps(area)) paintStroke(canvas, s, map);
+    for (final o in objects) {
+      if (o.bounds.overlaps(area)) paintObject(canvas, o, map);
     }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(width, height);
@@ -113,9 +114,9 @@ class InkRaster {
     dy: margin.dy + ratio * camera.y,
   );
 
-  /// A new raster with [stroke] painted over this one. Cheap: no other
-  /// stroke is redrawn. The caller disposes this raster.
-  InkRaster withStroke(Stroke stroke) {
+  /// A new raster with [object] painted over this one. Cheap: nothing
+  /// else is redrawn. The caller disposes this raster.
+  InkRaster withObject(CanvasObject object) {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)
       ..drawImage(
@@ -123,9 +124,9 @@ class InkRaster {
         Offset.zero,
         Paint()..filterQuality = FilterQuality.none,
       );
-    paintStroke(
+    paintObject(
       _pageTransform(canvas, camera, renderRatio, marginPx),
-      stroke,
+      object,
       _pageMap(camera, renderRatio, marginPx),
     );
     final picture = recorder.endRecording();

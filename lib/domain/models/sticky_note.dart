@@ -15,4 +15,7 @@ final class StickyNote extends BoxedObject {
   @override
   StickyNote transformed(Similarity t) =>
       StickyNote(box: box.transformed(t), text: text, color: color);
+
+  @override
+  StickyNote withBox(Box box) => StickyNote(box: box, text: text, color: color);
 }

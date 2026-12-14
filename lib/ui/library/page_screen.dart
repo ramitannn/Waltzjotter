@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/domain/models/library.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/ui/canvas/canvas_view.dart';
+import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
 import 'package:waltzjotter/ui/canvas/painting/page_render.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 import 'package:waltzjotter/ui/library/dialogs.dart';
@@ -36,6 +38,7 @@ class _PageScreenState extends State<PageScreen> {
   @override
   void initState() {
     super.initState();
+    CanvasImages.loader = widget.repository.loadImage;
     _exitListener = AppLifecycleListener(
       onExitRequested: () async {
         _save();
@@ -80,6 +83,8 @@ class _PageScreenState extends State<PageScreen> {
   void dispose() {
     _save();
     _exitListener.dispose();
+    CanvasImages.clear();
+    CanvasImages.loader = null;
     super.dispose();
   }
 
@@ -96,35 +101,31 @@ class _PageScreenState extends State<PageScreen> {
     widget.repository.saveIndex();
   }
 
-  /// Writes the page to `Documents\Waltzjotter\<title>.pdf`.
+  /// Asks where to save, then writes the page as a PDF.
   Future<void> _exportPdf() async {
     final pdf = await pagePdf(_content);
     if (pdf == null) {
       _tell('Nothing to export: the page is empty.');
       return;
     }
-    final sep = Platform.pathSeparator;
-    final home = Platform.environment['USERPROFILE'] ?? Directory.current.path;
     final name = _page.title.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_').trim();
-    final file = File(
-      '$home${sep}Documents${sep}Waltzjotter$sep'
-      '${name.isEmpty ? 'Page' : name}.pdf',
+    final where = await getSaveLocation(
+      suggestedName: '${name.isEmpty ? 'Page' : name}.pdf',
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'PDF', extensions: ['pdf']),
+      ],
     );
+    if (where == null) return;
+    final path = where.path.toLowerCase().endsWith('.pdf')
+        ? where.path
+        : '${where.path}.pdf';
     try {
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(pdf, flush: true);
+      await File(path).writeAsBytes(pdf, flush: true);
     } on FileSystemException catch (e) {
       _tell('Could not export: ${e.message}');
       return;
     }
-    _tell(
-      'Saved ${file.path}',
-      action: SnackBarAction(
-        label: 'Show',
-        onPressed: () =>
-            unawaited(Process.start('explorer.exe', ['/select,', file.path])),
-      ),
-    );
+    _tell('Saved $path');
   }
 
   @override
@@ -132,6 +133,7 @@ class _PageScreenState extends State<PageScreen> {
     return CanvasView(
       page: _content,
       onEdited: _onEdited,
+      onSaveImage: widget.repository.saveImage,
       header: Material(
         color: AppColors.chrome,
         elevation: 2,

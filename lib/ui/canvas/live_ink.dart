@@ -14,9 +14,13 @@ class LiveInk extends ChangeNotifier {
   /// Lasso loop being drawn, in screen coordinates.
   List<Offset>? lasso;
 
-  /// Selected strokes, bottom to top. Drawn here instead of in the raster
+  /// Selected objects, bottom to top. Drawn here instead of in the raster
   /// so they can be dragged without retaking it.
-  List<Stroke> selected = const [];
+  List<CanvasObject> selected = const [];
+
+  /// Transformed copies drawn instead of [selected] while a resize or
+  /// rotate is dragged.
+  List<CanvasObject>? preview;
 
   /// Drag offset applied to [selected] while moving, in page units.
   Offset selectionOffset = Offset.zero;

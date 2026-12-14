@@ -95,4 +95,18 @@ void main() {
     expect(() => repo.loadPage(page), throwsFormatException);
     expect(repo.loadPage(page).objects, isEmpty);
   });
+
+  test('images round trip by id; bad ids read nothing', () {
+    final repo = LibraryRepository(dir);
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3]);
+    final id = repo.saveImage(png);
+    expect(id, endsWith('.png'));
+    expect(LibraryRepository(dir).loadImage(id), orderedEquals(png));
+    expect(repo.loadImage('../library.json'), isNull);
+    expect(repo.loadImage('nothere.png'), isNull);
+    expect(
+      () => repo.saveImage(Uint8List.fromList([0x42, 0x4D, 0, 0])), // BMP
+      throwsFormatException,
+    );
+  });
 }

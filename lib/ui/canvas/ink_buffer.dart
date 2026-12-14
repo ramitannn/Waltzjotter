@@ -15,6 +15,7 @@ import 'package:waltzjotter/domain/models/canvas_object.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/ui/canvas/ink_raster.dart';
 import 'package:waltzjotter/ui/canvas/live_ink.dart';
+import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
 import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 
@@ -28,7 +29,9 @@ import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 ///   schedules one retake for the next frame.
 /// - Every edit to [page] goes through a domain command, so undo is exact.
 class InkBuffer extends ChangeNotifier {
-  InkBuffer({PageContent? page}) : page = page ?? PageContent();
+  InkBuffer({PageContent? page}) : page = page ?? PageContent() {
+    CanvasImages.decoded.addListener(_contentChanged);
+  }
 
   final live = LiveInk();
   final _history = CommandStack();
@@ -114,13 +117,65 @@ class InkBuffer extends ChangeNotifier {
   /// selected or while dragging. Drives the floating selection actions.
   final selectionBounds = ValueNotifier<Rect?>(null);
 
-  Set<Stroke> _selectedSet = Set.identity();
+  Set<CanvasObject> _selectedSet = Set.identity();
   bool _moving = false;
 
   /// A stroke is selected when at least this share of it is inside the loop.
   static const double _lassoShare = 0.5;
 
   bool get hasSelection => live.selected.isNotEmpty;
+
+  /// Selected objects, bottom to top.
+  List<CanvasObject> get selected => live.selected;
+
+  void select(List<CanvasObject> objects) {
+    commit();
+    _setSelection(objects);
+  }
+
+  /// The topmost object within [slop] page units of [p], if any.
+  CanvasObject? hitObject(Offset p, double slop) {
+    for (final o in page.objects.reversed) {
+      final hit = switch (o) {
+        final Stroke s => s.hit(p.dx, p.dy, slop),
+        final ShapeObj s => s.box.contains(p.dx, p.dy, slop + s.strokeWidth),
+        final BoxedObject b => b.box.contains(p.dx, p.dy, slop),
+      };
+      if (hit) return o;
+    }
+    return null;
+  }
+
+  /// Adds [o] on top, undoably, and selects it.
+  void insert(CanvasObject o) {
+    commit();
+    clearSelection();
+    _execute(EditPage.add(page, [o]));
+    _setSelection([o]);
+  }
+
+  /// Shows [copies] (one per selected object, in order) in place of the
+  /// selection while a resize or rotate is dragged; null stops showing.
+  void previewSelection(List<CanvasObject>? copies) {
+    live
+      ..preview = copies
+      ..changed();
+    selectionBounds.value = copies == null ? _selectionBounds()?.rect : null;
+  }
+
+  /// Swaps each selected object for its counterpart in [copies], undoably,
+  /// and selects the copies.
+  void replaceSelection(List<CanvasObject> copies) {
+    final before = live.selected;
+    assert(before.length == copies.length, 'one copy per selected object');
+    live.preview = null;
+    _execute(
+      EditPage.replace(page, {
+        for (var i = 0; i < before.length; i++) before[i]: copies[i],
+      }),
+    );
+    _setSelection(copies);
+  }
 
   void beginLasso(Offset screen) {
     commit();
@@ -158,11 +213,23 @@ class InkBuffer extends ChangeNotifier {
     }
     final reach = area!.inflate(1);
     _setSelection([
-      for (final s in page.strokes)
-        if (s.sampleBounds.overlaps(reach) &&
-            fractionInside(s.samples, s.length, Stroke.stride, poly) >=
-                _lassoShare)
-          s,
+      for (final o in page.objects)
+        if (switch (o) {
+          final Stroke s =>
+            s.sampleBounds.overlaps(reach) &&
+                fractionInside(s.samples, s.length, Stroke.stride, poly) >=
+                    _lassoShare,
+          // Boxed objects: selected when their centre is inside.
+          final BoxedObject b =>
+            fractionInside(
+                  Float32List.fromList([b.box.centreX, b.box.centreY, 0, 0]),
+                  1,
+                  Stroke.stride,
+                  poly,
+                ) >
+                0,
+        })
+          o,
     ]);
   }
 
@@ -211,12 +278,13 @@ class InkBuffer extends ChangeNotifier {
     _execute(EditPage.remove(page, selected));
   }
 
-  void _setSelection(List<Stroke> strokes, {bool retake = true}) {
+  void _setSelection(List<CanvasObject> objects, {bool retake = true}) {
     live
-      ..selected = strokes
+      ..selected = objects
+      ..preview = null
       ..selectionOffset = Offset.zero
       ..changed();
-    _selectedSet = Set.identity()..addAll(strokes);
+    _selectedSet = Set.identity()..addAll(objects);
     selectionBounds.value = _selectionBounds()?.rect;
     // Selected strokes leave the raster and draw on the live layer.
     if (retake) _contentChanged();
@@ -230,6 +298,40 @@ class InkBuffer extends ChangeNotifier {
       b = b.union(s.bounds);
     }
     return b;
+  }
+
+  // Text editing.
+
+  /// Object whose text is being edited in an overlay: hidden from the
+  /// raster meanwhile. May be a new draft not yet on the page.
+  BoxedObject? _editing;
+
+  BoxedObject? get editing => _editing;
+
+  void beginEdit(BoxedObject o) {
+    commit();
+    clearSelection();
+    _editing = o;
+    _contentChanged();
+  }
+
+  /// Ends editing with [result]: the edited object, or null to remove it.
+  /// A draft that was never on the page is added; nothing changed leaves
+  /// no undo step.
+  void endEdit(BoxedObject? result) {
+    final original = _editing;
+    _editing = null;
+    if (original == null) return;
+    final onPage = page.objects.contains(original);
+    if (onPage && result == null) {
+      _execute(EditPage.remove(page, [original]));
+    } else if (onPage && result != original) {
+      _execute(EditPage.replace(page, {original: result!}));
+    } else if (!onPage && result != null) {
+      _execute(EditPage.add(page, [result]));
+    } else {
+      _contentChanged();
+    }
   }
 
   // Drawing.
@@ -340,7 +442,12 @@ class InkBuffer extends ChangeNotifier {
   // History.
 
   bool get _busy =>
-      live.stroke != null || _erasing != null || _moving || live.lasso != null;
+      live.stroke != null ||
+      _erasing != null ||
+      _moving ||
+      live.lasso != null ||
+      live.preview != null ||
+      _editing != null;
 
   void undo() {
     if (_busy || !_history.canUndo) return;
@@ -376,7 +483,7 @@ class InkBuffer extends ChangeNotifier {
   void _paintOnRaster(Stroke s) {
     final old = _raster;
     if (old != null && !_retakeScheduled) {
-      _raster = old.withStroke(s);
+      _raster = old.withObject(s);
       old.dispose();
       notifyListeners();
     } else {
@@ -401,11 +508,13 @@ class InkBuffer extends ChangeNotifier {
 
   void _retakeRaster({double resolution = 1}) {
     _raster?.dispose();
-    final strokes = page.strokes.where((s) => !_selectedSet.contains(s));
+    final objects = page.objects.where(
+      (o) => !_selectedSet.contains(o) && !identical(o, _editing),
+    );
     _raster = page.objects.isEmpty || _viewport.isEmpty
         ? null
         : InkRaster.take(
-            strokes,
+            objects,
             _camera,
             _viewport,
             _pixelRatio,
@@ -418,6 +527,7 @@ class InkBuffer extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    CanvasImages.decoded.removeListener(_contentChanged);
     _raster?.dispose();
     live.dispose();
     history.dispose();
