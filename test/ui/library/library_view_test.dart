@@ -56,6 +56,15 @@ void main() {
     expect(find.text('No pages yet'), findsNothing);
   });
 
+  testWidgets('sync is shown as coming soon and does nothing', (tester) async {
+    await start(tester);
+    expect(find.text('Coming soon'), findsOneWidget);
+    final tile = tester.widget<ListTile>(
+      find.ancestor(of: find.text('Sync'), matching: find.byType(ListTile)),
+    );
+    expect(tile.enabled, isFalse);
+  });
+
   testWidgets('sections can be added and selected', (tester) async {
     await start(tester);
     await tester.tap(find.byTooltip('New section'));

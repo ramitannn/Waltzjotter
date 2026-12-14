@@ -367,6 +367,13 @@ class _LibraryViewState extends State<LibraryView> {
             ),
           ),
           const Divider(height: 1),
+          // Placeholder: sync is planned, not built (see HANDOFF.md).
+          const ListTile(
+            enabled: false,
+            leading: Icon(Icons.cloud_sync_outlined),
+            title: Text('Sync'),
+            subtitle: Text('Coming soon'),
+          ),
           ListTile(
             leading: const Icon(Icons.archive_outlined),
             title: const Text('Back up library'),
