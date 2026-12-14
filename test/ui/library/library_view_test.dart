@@ -44,8 +44,13 @@ void main() {
     final page = repo.notebooks.single.sections.single.pages.single;
     expect(LibraryRepository(dir).loadPage(page).objects, hasLength(1));
 
+    // Leaving renders the preview; that needs real async for the GPU.
     await tester.tap(find.byTooltip('Back to library'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
     await tester.pumpAndSettle();
+    expect(repo.thumbnailFile(page).existsSync(), isTrue);
     expect(find.text('Page 1'), findsOneWidget); // card
     expect(find.text('No pages yet'), findsNothing);
   });

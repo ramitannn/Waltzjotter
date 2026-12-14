@@ -27,6 +27,10 @@ void main() {
       expect(text, startsWith('%PDF-1.4'));
       // 200 + 4 wide plus 32 margin each side, at 0.75 pt per unit.
       expect(text, contains('/MediaBox [0 0 201.00 51.00]'));
+
+      final png = await pageThumbnail(PageContent([line]));
+      expect(png!.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+      expect(await pageThumbnail(PageContent()), isNull);
     });
   });
 }

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
+import 'package:waltzjotter/data/services/backup_codec.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
 import 'package:waltzjotter/domain/models/stroke_brush.dart';
@@ -108,5 +109,67 @@ void main() {
       () => repo.saveImage(Uint8List.fromList([0x42, 0x4D, 0, 0])), // BMP
       throwsFormatException,
     );
+  });
+
+  test('a backup imports beside the library with fresh ids', () {
+    final repo = LibraryRepository(dir);
+    final section = repo.notebooks.single.sections.single;
+    final page = repo.addPage(section, 'Sketch');
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 9]);
+    final imageId = repo.saveImage(png);
+    repo
+      ..savePage(page, PageContent([line()]))
+      ..saveThumbnail(page, png);
+    final backup = repo.exportBackup();
+
+    final other = Directory.systemTemp.createTempSync('wj_restore_');
+    addTearDown(() => other.deleteSync(recursive: true));
+    final restored = LibraryRepository(other);
+    final added = restored.importBackup(backup);
+    expect(restored.notebooks, hasLength(2)); // its own plus the backup's
+    final copy = added.single.sections.single.pages.single;
+    expect(copy.title, 'Sketch');
+    expect(copy.id, isNot(page.id));
+    expect(restored.loadPage(copy).objects, hasLength(1));
+    expect(restored.thumbnailFile(copy).existsSync(), isTrue);
+    expect(restored.loadImage(imageId), orderedEquals(png));
+
+    // It survives a reload, and importing into the source adds a copy.
+    expect(LibraryRepository(other).notebooks, hasLength(2));
+    repo.importBackup(backup);
+    expect(repo.notebooks, hasLength(2));
+    expect(repo.loadPage(page).objects, hasLength(1)); // original intact
+  });
+
+  test('a damaged backup changes nothing', () {
+    final repo = LibraryRepository(dir);
+    final page = repo.addPage(repo.notebooks.single.sections.single, 'P');
+    repo.savePage(page, PageContent([line()]));
+    final backup = repo.exportBackup();
+    final before = File('${dir.path}/library.json').readAsStringSync();
+
+    expect(
+      () => repo.importBackup(Uint8List.fromList([1, 2, 3])),
+      throwsFormatException,
+    );
+    // A valid container whose page blob is damaged.
+    final files = BackupCodec.decode(backup);
+    files['pages/${page.id}.wjp'] = Uint8List.fromList([0, 1, 2, 3]);
+    expect(
+      () => repo.importBackup(BackupCodec.encode(files)),
+      throwsFormatException,
+    );
+    expect(repo.notebooks, hasLength(1));
+    expect(File('${dir.path}/library.json').readAsStringSync(), before);
+  });
+
+  test('deleting a page deletes its thumbnail', () {
+    final repo = LibraryRepository(dir);
+    final section = repo.notebooks.single.sections.single;
+    final page = repo.addPage(section, 'P');
+    repo.saveThumbnail(page, Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]));
+    expect(repo.thumbnailFile(page).existsSync(), isTrue);
+    repo.deletePage(section, page);
+    expect(repo.thumbnailFile(page).existsSync(), isFalse);
   });
 }

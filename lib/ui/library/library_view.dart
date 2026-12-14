@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/domain/models/library.dart';
@@ -88,6 +91,60 @@ class _LibraryViewState extends State<LibraryView> {
     if (title == null) return;
     setState(() => page.title = title);
     _repo.saveIndex();
+  }
+
+  static const _backupType = XTypeGroup(
+    label: 'Waltzjotter backup',
+    extensions: ['wjbackup'],
+  );
+
+  void _tell(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+
+  /// Writes every notebook to one file the user picks.
+  Future<void> _backUp() async {
+    final d = DateTime.now();
+    final date =
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
+    final where = await getSaveLocation(
+      suggestedName: 'Waltzjotter $date.wjbackup',
+      acceptedTypeGroups: const [_backupType],
+    );
+    if (where == null) return;
+    final path = where.path.toLowerCase().endsWith('.wjbackup')
+        ? where.path
+        : '${where.path}.wjbackup';
+    try {
+      await File(path).writeAsBytes(_repo.exportBackup(), flush: true);
+    } on FileSystemException catch (e) {
+      _tell('Could not back up: ${e.message}');
+      return;
+    }
+    _tell('Backed up to $path');
+  }
+
+  /// Adds the notebooks from a backup file beside the current ones.
+  Future<void> _restore() async {
+    final file = await openFile(acceptedTypeGroups: const [_backupType]);
+    if (file == null) return;
+    final List<Notebook> added;
+    try {
+      added = _repo.importBackup(await file.readAsBytes());
+    } on FormatException {
+      _tell('That file is not a valid Waltzjotter backup. Nothing changed.');
+      return;
+    } on FileSystemException catch (e) {
+      _tell('Could not restore: ${e.message}');
+      return;
+    }
+    if (!mounted) return;
+    if (added.isNotEmpty) _selectNotebook(added.first);
+    _tell(
+      'Added ${added.length} notebook${added.length == 1 ? '' : 's'} '
+      'from the backup.',
+    );
   }
 
   Future<void> _deletePage(Section s, PageInfo page) async {
@@ -198,6 +255,18 @@ class _LibraryViewState extends State<LibraryView> {
               ],
             ),
           ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.archive_outlined),
+            title: const Text('Back up library'),
+            onTap: _backUp,
+          ),
+          ListTile(
+            leading: const Icon(Icons.unarchive_outlined),
+            title: const Text('Restore from backup'),
+            onTap: _restore,
+          ),
+          const SizedBox(height: 8),
         ],
       ),
     );
@@ -239,6 +308,7 @@ class _LibraryViewState extends State<LibraryView> {
                     for (final p in section.pages)
                       _PageCard(
                         page: p,
+                        thumbnail: _repo.thumbnailFile(p),
                         onOpen: () => _open(p),
                         menu: _menu([
                           ('Rename', () => _renamePage(p)),
@@ -266,11 +336,15 @@ class _LibraryViewState extends State<LibraryView> {
 class _PageCard extends StatelessWidget {
   const _PageCard({
     required this.page,
+    required this.thumbnail,
     required this.onOpen,
     required this.menu,
   });
 
   final PageInfo page;
+
+  /// Preview image; a placeholder shows until the page is first left.
+  final File thumbnail;
   final VoidCallback onOpen;
   final Widget menu;
 
@@ -290,11 +364,19 @@ class _PageCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Thumbnails arrive in step 7.
-            const Expanded(
+            Expanded(
               child: ColoredBox(
                 color: AppColors.canvas,
-                child: Icon(Icons.gesture, size: 40, color: Color(0x33000000)),
+                child: thumbnail.existsSync()
+                    ? Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Image.file(thumbnail, fit: BoxFit.contain),
+                      )
+                    : const Icon(
+                        Icons.gesture,
+                        size: 40,
+                        color: Color(0x33000000),
+                      ),
               ),
             ),
             Padding(

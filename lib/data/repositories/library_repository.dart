@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:waltzjotter/data/services/backup_codec.dart';
 import 'package:waltzjotter/data/services/page_codec.dart';
 import 'package:waltzjotter/domain/models/library.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
@@ -13,6 +14,7 @@ import 'package:waltzjotter/domain/models/page_content.dart';
 /// - `pages/<id>.wjp`: one [PageCodec] blob per page, read only when the
 ///   page opens.
 /// - `images/<id>.<ext>`: pictures placed on pages, by image id.
+/// - `thumbs/<id>.png`: page previews for the library grid.
 ///
 /// Every write goes to a temporary file that then replaces the real one,
 /// so a crash mid-write never leaves a half-written file. A file that
@@ -206,8 +208,115 @@ class LibraryRepository {
   }
 
   void _deleteContent(PageInfo page) {
-    final f = _pageFile(page);
-    if (f.existsSync()) f.deleteSync();
+    for (final f in [_pageFile(page), thumbnailFile(page)]) {
+      if (f.existsSync()) f.deleteSync();
+    }
+  }
+
+  // Thumbnails.
+
+  File thumbnailFile(PageInfo page) => File(_path('thumbs', '${page.id}.png'));
+
+  /// Stores the page's preview, or removes it when [png] is null (empty
+  /// page).
+  void saveThumbnail(PageInfo page, Uint8List? png) {
+    final f = thumbnailFile(page);
+    if (png != null) {
+      _writeAtomic(f, png);
+    } else if (f.existsSync()) {
+      f.deleteSync();
+    }
+  }
+
+  // Backup.
+
+  /// Folders a backup carries besides the index.
+  static const _backupFolders = ['pages', 'images', 'thumbs'];
+
+  /// Every notebook, page, picture and preview, as one `.wjbackup` file.
+  Uint8List exportBackup() {
+    final files = <String, List<int>>{
+      'library.json': utf8.encode(_encodeIndex(notebooks)),
+    };
+    for (final folder in _backupFolders) {
+      final dir = Directory(_path(folder));
+      if (!dir.existsSync()) continue;
+      for (final f in dir.listSync().whereType<File>()) {
+        final name = f.uri.pathSegments.last;
+        // Skip half-written and quarantined files.
+        if (name.endsWith('.tmp') || name.contains('.corrupt-')) continue;
+        files['$folder/$name'] = f.readAsBytesSync();
+      }
+    }
+    return BackupCodec.encode(files);
+  }
+
+  /// Adds the backup's notebooks after this library's own, with fresh
+  /// ids, so nothing here is ever overwritten; importing twice gives two
+  /// copies. Everything is checked before anything is written: a bad
+  /// backup throws [FormatException] and changes nothing. Returns the
+  /// notebooks added.
+  List<Notebook> importBackup(Uint8List bytes) {
+    final files = BackupCodec.decode(bytes);
+    final index = files['library.json'];
+    if (index == null) throw const FormatException('Backup has no library');
+    final incoming = _decodeIndex(utf8.decode(index));
+
+    final pages = [
+      for (final n in incoming)
+        for (final s in n.sections) ...s.pages,
+    ];
+    for (final p in pages) {
+      final blob = files['pages/${p.id}.wjp'];
+      if (blob != null) PageCodec.decode(blob); // throws if damaged
+    }
+    final images = <String, Uint8List>{
+      for (final MapEntry(:key, :value) in files.entries)
+        if (key.startsWith('images/') &&
+            _imageId.hasMatch(key.substring(7)) &&
+            imageExtension(value) != null)
+          key.substring(7): value,
+    };
+
+    // Image ids are random, so an existing file is the same picture.
+    for (final MapEntry(:key, :value) in images.entries) {
+      final f = File(_path('images', key));
+      if (!f.existsSync()) _writeAtomic(f, value);
+    }
+    final added = [
+      for (final n in incoming)
+        Notebook(
+          id: newId(),
+          title: n.title,
+          sections: [
+            for (final s in n.sections)
+              Section(
+                id: newId(),
+                title: s.title,
+                pages: [for (final p in s.pages) _importPage(p, files)],
+              ),
+          ],
+        ),
+    ];
+    notebooks.addAll(added);
+    saveIndex();
+    return added;
+  }
+
+  PageInfo _importPage(PageInfo old, Map<String, Uint8List> files) {
+    final page = PageInfo(
+      id: newId(),
+      title: old.title,
+      created: old.created,
+      modified: old.modified,
+    );
+    final blob = files['pages/${old.id}.wjp'];
+    if (blob != null) _writeAtomic(_pageFile(page), blob);
+    final thumb = files['thumbs/${old.id}.png'];
+    if (thumb != null && imageExtension(thumb) == 'png') {
+      _writeAtomic(thumbnailFile(page), thumb);
+    }
+    return page;
   }
 
   // Page content.

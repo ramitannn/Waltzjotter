@@ -61,8 +61,12 @@ class _PageScreenState extends State<PageScreen> {
     }
   }
 
+  /// Edited since it opened, so the library preview is stale.
+  bool _edited = false;
+
   void _onEdited() {
     _dirty = true;
+    _edited = true;
     _saveTimer?.cancel();
     _saveTimer = Timer(_saveDelay, _save);
   }
@@ -86,6 +90,22 @@ class _PageScreenState extends State<PageScreen> {
     CanvasImages.clear();
     CanvasImages.loader = null;
     super.dispose();
+  }
+
+  /// Saves, refreshes the library preview if needed, and goes back.
+  Future<void> _leave() async {
+    _save();
+    final repo = widget.repository;
+    final thumb = repo.thumbnailFile(_page);
+    if (_edited || !thumb.existsSync()) {
+      try {
+        repo.saveThumbnail(_page, await pageThumbnail(_content));
+        await FileImage(thumb).evict();
+      } on FileSystemException {
+        // Only the preview is lost; the page itself is saved.
+      }
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   void _tell(String message, {SnackBarAction? action}) {
@@ -146,7 +166,7 @@ class _PageScreenState extends State<PageScreen> {
               IconButton(
                 tooltip: 'Back to library',
                 icon: const Icon(Icons.arrow_back),
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: _leave,
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 280),
