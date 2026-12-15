@@ -108,7 +108,7 @@ void main() {
   testWidgets('lasso selects a stroke and Delete removes it', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     await drawLine(tester);
-    await tester.tap(find.byTooltip('Lasso: select, move, delete'));
+    await tester.tap(find.byTooltip('Lasso: select, move, delete (V)'));
     await tester.pump();
     await lassoAroundLine(tester);
     expect(find.text('Delete'), findsOneWidget);
@@ -137,17 +137,42 @@ void main() {
     // Let palm rejection's grace period pass before using the mouse.
     await tester.pump(const Duration(seconds: 1));
 
-    await tester.tap(find.byTooltip('Lasso: select, move, delete'));
+    await tester.tap(find.byTooltip('Lasso: select, move, delete (V)'));
     await tester.pump();
     await lassoAroundLine(tester);
     expect(find.text('Delete'), findsNothing); // nothing left to select
     await tester.pump(const Duration(milliseconds: 200));
   });
 
+  testWidgets('letter keys pick tools', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
+    double x(String tip) => tester.getCenter(find.byTooltip(tip)).dx;
+    // The selected nib slides out of the palette.
+    final eraserIdle = x('Eraser (E)');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+    await tester.pumpAndSettle();
+    expect(x('Eraser (E)'), isNot(eraserIdle));
+    final penIdle = x('Pen (P)');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await tester.pumpAndSettle();
+    expect(x('Pen (P)'), isNot(penIdle));
+    expect(x('Eraser (E)'), eraserIdle);
+  });
+
+  testWidgets('grid toggles from the top bar', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
+    await tester.tap(find.byTooltip('Grid'));
+    await tester.pump();
+    expect(find.byTooltip('Hide grid'), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide grid'));
+    await tester.pump();
+    expect(find.byTooltip('Grid'), findsOneWidget);
+  });
+
   testWidgets('palette docks to the side it is dragged to', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
-    double penX() => tester.getCenter(find.byTooltip('Pen')).dx;
+    double penX() => tester.getCenter(find.byTooltip('Pen (P)')).dx;
     expect(penX(), greaterThan(width / 2));
 
     await tester.drag(
@@ -429,7 +454,7 @@ void main() {
       final page = PageContent();
       await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
       await drawLine(tester);
-      await tester.tap(find.byTooltip('Lasso: select, move, delete'));
+      await tester.tap(find.byTooltip('Lasso: select, move, delete (V)'));
       await tester.pump();
       await lassoAroundLine(tester);
       return page;

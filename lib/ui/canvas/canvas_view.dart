@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
+import 'dart:ui' show ImageByteFormat, PointMode, PointerDeviceKind;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
@@ -40,6 +40,7 @@ import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 import 'package:waltzjotter/ui/canvas/selection_frame.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 import 'package:waltzjotter/ui/canvas/zoom_indicator.dart';
+import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 import 'package:waltzjotter/ui/dev/frame_stats.dart';
 import 'package:waltzjotter/ui/dev/synthetic_ink.dart';
@@ -287,6 +288,9 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   /// Edge the stroke in progress snaps to, and half its width in pixels.
   int? _snapEdge;
   double _snapGap = 0;
+
+  /// Dot grid behind the page, a view setting (not saved).
+  bool _grid = false;
 
   void _toggleRuler() {
     _rulerPointers.clear();
@@ -1147,6 +1151,9 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                 control: true,
               ): () =>
                   unawaited(_paste()),
+              for (final t in InkTool.values)
+                CharacterActivator(t.shortcut): () =>
+                    _onSettings(_settings.withTool(t)),
             },
       child: Focus(
         focusNode: _canvasFocus,
@@ -1171,6 +1178,16 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
+                        if (_grid)
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              painter: _GridPainter(
+                                _camera,
+                                AppChrome.of(context).text
+                                    .withValues(alpha: 0.18),
+                              ),
+                            ),
+                          ),
                         RepaintBoundary(
                           child: CustomPaint(
                             painter: _CommittedPainter(_ink, _camera),
@@ -1242,6 +1259,8 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                     onSettings: _onSettings,
                     rulerShown: _ruler.value != null,
                     onToggleRuler: _toggleRuler,
+                    gridShown: _grid,
+                    onToggleGrid: () => setState(() => _grid = !_grid),
                     insertItems: [
                       (
                         'Sticky note',
@@ -1308,6 +1327,8 @@ class _TopBar extends StatelessWidget {
     required this.onSettings,
     required this.rulerShown,
     required this.onToggleRuler,
+    required this.gridShown,
+    required this.onToggleGrid,
     required this.insertItems,
   });
 
@@ -1316,6 +1337,8 @@ class _TopBar extends StatelessWidget {
   final ValueChanged<ToolSettings> onSettings;
   final bool rulerShown;
   final VoidCallback onToggleRuler;
+  final bool gridShown;
+  final VoidCallback onToggleGrid;
 
   /// Insert menu entries: label, icon, action.
   final List<(String, IconData, VoidCallback)> insertItems;
@@ -1345,6 +1368,12 @@ class _TopBar extends StatelessWidget {
           isSelected: rulerShown,
           icon: const Icon(Icons.straighten),
           onPressed: onToggleRuler,
+        ),
+        IconButton(
+          tooltip: gridShown ? 'Hide grid' : 'Grid',
+          isSelected: gridShown,
+          icon: const Icon(Icons.grid_4x4),
+          onPressed: onToggleGrid,
         ),
         PopupMenuButton<ToolSettings>(
           tooltip: 'Pen settings',
@@ -1428,6 +1457,42 @@ void _applyCamera(Canvas canvas, Camera cam) {
   canvas
     ..translate(cam.x, cam.y)
     ..scale(cam.scale);
+}
+
+/// Dots every 32 page units, spaced out in powers of two when zoomed out
+/// so there are never more than a few thousand.
+class _GridPainter extends CustomPainter {
+  _GridPainter(this.camera, this.color) : super(repaint: camera);
+
+  final ValueNotifier<Camera> camera;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cam = camera.value;
+    var step = 32 * cam.scale;
+    while (step < 16) {
+      step *= 2;
+    }
+    final x0 = cam.x % step;
+    final y0 = cam.y % step;
+    final dots = <Offset>[
+      for (var y = y0; y < size.height; y += step)
+        for (var x = x0; x < size.width; x += step) Offset(x, y),
+    ];
+    canvas.drawPoints(
+      PointMode.points,
+      dots,
+      Paint()
+        ..color = color
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GridPainter old) =>
+      old.camera != camera || old.color != color;
 }
 
 class _CommittedPainter extends CustomPainter {

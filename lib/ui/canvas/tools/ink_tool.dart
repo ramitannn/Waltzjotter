@@ -30,6 +30,17 @@ enum InkTool {
 
   /// Whether the tool has a thickness slider.
   bool get hasThickness => this != lasso;
+
+  /// Key that picks this tool on the canvas.
+  String get shortcut => switch (this) {
+    pen => 'p',
+    marker => 'm',
+    highlighter => 'h',
+    pencil => 'n',
+    crayon => 'c',
+    eraser => 'e',
+    lasso => 'v',
+  };
 }
 
 /// What holding the pen's barrel button does while the tip is down.

@@ -33,6 +33,10 @@ class _PageScreenState extends State<PageScreen> {
   Timer? _saveTimer;
   bool _dirty = false;
 
+  /// What the header says about saving: null until the first edit, then
+  /// true when on disk, false when the last save failed.
+  final _saved = ValueNotifier<bool?>(null);
+
   PageInfo get _page => widget.page;
 
   @override
@@ -67,6 +71,7 @@ class _PageScreenState extends State<PageScreen> {
   void _onEdited() {
     _dirty = true;
     _edited = true;
+    // Saved shows again within a second; no "Saving" flicker per stroke.
     _saveTimer?.cancel();
     _saveTimer = Timer(_saveDelay, _save);
   }
@@ -77,7 +82,9 @@ class _PageScreenState extends State<PageScreen> {
     try {
       widget.repository.savePage(_page, _content);
       _dirty = false;
+      _saved.value = true;
     } on FileSystemException catch (e) {
+      _saved.value = false;
       // Stays dirty, so the next edit or leaving the page tries again.
       if (mounted) _tell('Could not save: ${e.message}');
     }
@@ -87,6 +94,7 @@ class _PageScreenState extends State<PageScreen> {
   void dispose() {
     _save();
     _exitListener.dispose();
+    _saved.dispose();
     CanvasImages.clear();
     CanvasImages.loader = null;
     super.dispose();
@@ -188,6 +196,23 @@ class _PageScreenState extends State<PageScreen> {
                     ),
                   ),
                 ),
+              ),
+              ValueListenableBuilder(
+                valueListenable: _saved,
+                builder: (context, saved, _) => saved == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          saved ? 'Saved' : 'Not saved',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: saved
+                                ? chrome.text.withValues(alpha: 0.5)
+                                : Colors.red.shade700,
+                          ),
+                        ),
+                      ),
               ),
               IconButton(
                 tooltip: 'Export as PDF',

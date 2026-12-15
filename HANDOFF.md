@@ -79,11 +79,11 @@ Canvas (second critique):
 - [x] Tooltips on icon buttons (already there)
 - [x] Active tool state (already there: selected nib slides out)
 - [x] Custom colour picker, page thumbnails, undo shortcuts, theme tokens (already there)
-- [ ] "Saved" indicator in the page header (optional)
-- [ ] Single-key tool shortcuts, e.g. P pen, E eraser (optional; keyboard only)
-- [ ] Optional grid toggle (optional feature)
-- [ ] User check in the app, light and dark: Clear, zoom menu, empty states
-- [ ] Commit
+- [x] "Saved" indicator in the page header (muted "Saved" after the first autosave, red "Not saved" if a save fails; hidden until the first edit)
+- [x] Single-key tool shortcuts: P pen, M marker, H highlighter, N pencil, C crayon, E eraser, V lasso (`InkTool.shortcut`; shown in palette tooltips; off while a text box is edited)
+- [x] Dot grid toggle in the top bar (every 32 page units, doubled when zoomed out; view setting, not saved, not in PDF or thumbnails)
+- [x] User check in the app: Clear, zoom menu, Saved label, letter keys, grid (2026-12-15, "good")
+- [x] Commit
 - Won't do: page boundary (infinite canvas by design), bundled Inter font (Segoe UI is native), shapes and text in the palette (stay in Insert, as in Freeform), the critique's colour values (theme tokens exist)
 
 ## Known gaps
@@ -118,4 +118,4 @@ Not covered in CLAUDE.md:
 - **2026-12-11:** Pen spike, delegated ink trail (rejected), tools and palette, smooth outlines, step 1 camera with raster cache, step 2 pen engine (packed strokes, partial eraser, barrel button, lasso), step 3 document model and page codec, step 4 brushes and palette.
 - **2026-12-12:** Fixed the release-only accessibility crash (merged OverlayPortal semantics). Committed step 4.
 - **2026-12-14:** Steps 4b-8: ruler, plain-file library with autosave and PDF, canvas objects, backup and thumbnails, search, handwriting to text, shape snapping, dark mode, focus fix, sync placeholder, Settings dialog.
-- **2026-12-15:** Library polish and dark previews (committed `de723b7`). Predict pen tip toggle. Profiled lag on 5,000 synthetic strokes and added the stroke path cache: frames over budget 27 -> 19, build p99 8.4 -> 2.9 ms, total p99 33.8 -> 21.8 ms. Compacted this handoff (304 -> about 110 lines; details now in git history). Committed. Then: tonal New page button, empty-state hints, confirmed Clear, zoom menu. 172 tests pass, release build OK. Then the title bar tint. 173 tests pass, release build OK. Not committed, not seen by the user.
+- **2026-12-15:** Library polish and dark previews (committed `de723b7`). Predict pen tip toggle. Profiled lag on 5,000 synthetic strokes and added the stroke path cache: frames over budget 27 -> 19, build p99 8.4 -> 2.9 ms, total p99 33.8 -> 21.8 ms. Compacted this handoff (304 -> about 110 lines; details now in git history). Committed. Then: tonal New page button, empty-state hints, confirmed Clear, zoom menu. 172 tests pass, release build OK. Then the title bar tint (committed `f135cce`). Then the rest of the canvas critique: Saved label, letter-key tools, dot grid. 175 tests pass, release build OK, user checked. Committed.

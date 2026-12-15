@@ -280,15 +280,16 @@ class _ToolButton extends StatelessWidget {
       child: CustomPaint(painter: _NibPainter(tool, color)),
     );
     return Tooltip(
-      message: switch (tool) {
-        InkTool.pen => 'Pen',
-        InkTool.marker => 'Marker',
-        InkTool.highlighter => 'Highlighter',
-        InkTool.pencil => 'Pencil',
-        InkTool.crayon => 'Crayon',
-        InkTool.eraser => 'Eraser',
-        InkTool.lasso => 'Lasso: select, move, delete',
-      },
+      message:
+          '${switch (tool) {
+            InkTool.pen => 'Pen',
+            InkTool.marker => 'Marker',
+            InkTool.highlighter => 'Highlighter',
+            InkTool.pencil => 'Pencil',
+            InkTool.crayon => 'Crayon',
+            InkTool.eraser => 'Eraser',
+            InkTool.lasso => 'Lasso: select, move, delete',
+          }} (${tool.shortcut.toUpperCase()})',
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,

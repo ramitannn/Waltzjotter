@@ -78,18 +78,20 @@ void main() {
   ) async {
     await start(tester);
     for (final tip in [
-      'Pen',
-      'Marker',
-      'Highlighter',
-      'Pencil',
-      'Crayon',
-      'Eraser',
+      'Pen (P)',
+      'Marker (M)',
+      'Highlighter (H)',
+      'Pencil (N)',
+      'Crayon (C)',
+      'Eraser (E)',
       'Erase only what you touch',
-      'Lasso: select, move, delete',
-      'Pen',
+      'Lasso: select, move, delete (V)',
+      'Pen (P)',
       'Custom colour',
       'Ruler',
       'Hide ruler',
+      'Grid',
+      'Hide grid',
       'Drag to move the palette',
       'Insert',
     ]) {
