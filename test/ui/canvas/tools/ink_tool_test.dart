@@ -89,6 +89,15 @@ void main() {
       expect(s.penButton, PenButtonAction.lasso);
     });
 
+    test('prediction defaults on and is kept across changes', () {
+      expect(const ToolSettings().prediction, isTrue);
+      final s = const ToolSettings()
+          .withPrediction(false)
+          .withTool(InkTool.marker)
+          .withPenButton(PenButtonAction.pan);
+      expect(s.prediction, isFalse);
+    });
+
     test('lasso has no thickness', () {
       expect(InkTool.lasso.hasThickness, isFalse);
       expect(InkTool.pen.hasThickness, isTrue);

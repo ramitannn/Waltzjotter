@@ -25,7 +25,9 @@ void paintStroke(
   ({double x, double y})? tip,
   bool dark = false,
 }) {
-  final path = _outlinePath(s.outline(tip: tip));
+  final path = tip == null && s.isSealed
+      ? _cachedPath(s)
+      : _outlinePath(s.outline(tip: tip));
   final color = inkColor(s.color, dark: dark);
   switch (s.brush) {
     case StrokeBrush.pen:
@@ -131,6 +133,20 @@ ui.FragmentShader? _grain(
     ..setFloat(10, floor)
     ..setFloat(11, coarse);
   return shader;
+}
+
+/// Finished strokes keep their path, so a raster retake doesn't rebuild
+/// hundreds of curves per stroke. Keyed with the stroke's corner because
+/// `translate` moves the outline in place.
+final Expando<(Path, double, double)> _paths = Expando();
+
+Path _cachedPath(Stroke s) {
+  final b = s.sampleBounds;
+  final hit = _paths[s];
+  if (hit != null && hit.$2 == b.left && hit.$3 == b.top) return hit.$1;
+  final path = _outlinePath(s.outline());
+  _paths[s] = (path, b.left, b.top);
+  return path;
 }
 
 /// Closed path through the outline using quadratic curves between

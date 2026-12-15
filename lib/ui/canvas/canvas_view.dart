@@ -1151,7 +1151,12 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                         ),
                         RepaintBoundary(
                           child: CustomPaint(
-                            painter: _LivePainter(_ink, _camera, _pixelRatio),
+                            painter: _LivePainter(
+                              _ink,
+                              _camera,
+                              _pixelRatio,
+                              predict: _settings.prediction,
+                            ),
                           ),
                         ),
                         RepaintBoundary(
@@ -1334,6 +1339,12 @@ class _TopBar extends StatelessWidget {
                   PenButtonAction.lasso => 'Pen button: lasso',
                 }),
               ),
+            const PopupMenuDivider(),
+            CheckedPopupMenuItem(
+              value: settings.withPrediction(!settings.prediction),
+              checked: settings.prediction,
+              child: const Text('Predict pen tip'),
+            ),
           ],
         ),
         const SizedBox(width: 8),
@@ -1376,7 +1387,7 @@ class _CommittedPainter extends CustomPainter {
 }
 
 class _LivePainter extends CustomPainter {
-  _LivePainter(this.ink, this.camera, this.dpr)
+  _LivePainter(this.ink, this.camera, this.dpr, {required this.predict})
     : super(repaint: Listenable.merge([ink.live, camera]));
 
   final InkBuffer ink;
@@ -1384,6 +1395,8 @@ class _LivePainter extends CustomPainter {
 
   /// Device pixels per logical pixel, for brush shader grain.
   final double dpr;
+
+  final bool predict;
 
   static const _lookAhead = Duration(milliseconds: 24);
   static const double _maxPredictPx = 24;
@@ -1410,7 +1423,9 @@ class _LivePainter extends CustomPainter {
         s,
         _screenMap(cam, dpr, Offset.zero),
         dark: ink.dark,
-        tip: s.isSealed ? null : s.predictTip(_lookAhead, _maxPredictPx),
+        tip: s.isSealed || !predict
+            ? null
+            : s.predictTip(_lookAhead, _maxPredictPx),
       );
       canvas.restore();
     }
@@ -1491,7 +1506,10 @@ class _LivePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LivePainter old) =>
-      old.ink != ink || old.camera != camera || old.dpr != dpr;
+      old.ink != ink ||
+      old.camera != camera ||
+      old.dpr != dpr ||
+      old.predict != predict;
 }
 
 /// The ruler: a translucent bar with ticks along both edges and its angle

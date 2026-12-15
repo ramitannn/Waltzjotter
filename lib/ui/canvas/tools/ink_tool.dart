@@ -102,6 +102,7 @@ class ToolSettings {
     this.eraserMode = EraserMode.stroke,
     this.pressureCurve = PressureCurve.normal,
     this.penButton = PenButtonAction.erase,
+    this.prediction = true,
   });
 
   /// Colour for drawing tools without an entry in [colors].
@@ -115,6 +116,9 @@ class ToolSettings {
   final EraserMode eraserMode;
   final PressureCurve pressureCurve;
   final PenButtonAction penButton;
+
+  /// Draws a short predicted tip ahead of the pen to hide input lag.
+  final bool prediction;
 
   double thicknessOf(InkTool t) => thickness[t] ?? kThicknessRange[t]!.min;
 
@@ -132,6 +136,7 @@ class ToolSettings {
     EraserMode? eraserMode,
     PressureCurve? pressureCurve,
     PenButtonAction? penButton,
+    bool? prediction,
   }) => ToolSettings(
     tool: tool ?? this.tool,
     colors: colors ?? this.colors,
@@ -139,6 +144,7 @@ class ToolSettings {
     eraserMode: eraserMode ?? this.eraserMode,
     pressureCurve: pressureCurve ?? this.pressureCurve,
     penButton: penButton ?? this.penButton,
+    prediction: prediction ?? this.prediction,
   );
 
   ToolSettings withTool(InkTool t) => _copy(tool: t);
@@ -152,6 +158,8 @@ class ToolSettings {
   ToolSettings withPressureCurve(PressureCurve c) => _copy(pressureCurve: c);
 
   ToolSettings withPenButton(PenButtonAction a) => _copy(penButton: a);
+
+  ToolSettings withPrediction(bool on) => _copy(prediction: on);
 
   ToolSettings withThickness(double value) {
     final range = kThicknessRange[tool]!;
