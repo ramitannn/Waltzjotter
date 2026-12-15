@@ -34,15 +34,17 @@ void paintStroke(
       canvas.drawPath(path, Paint()..color = color);
     case StrokeBrush.marker:
       // Ink bleeding into the paper: a soft halo under a slightly
-      // translucent core, so overlapping marker strokes build up.
-      canvas
-        ..drawPath(
+      // translucent core, so overlapping marker strokes build up. No halo
+      // on dark paper: light ink bleeding into dark reads as a glow.
+      if (!dark) {
+        canvas.drawPath(
           path,
           Paint()
             ..color = color.withValues(alpha: color.a * 0.35)
             ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.maxWidth * 0.12),
-        )
-        ..drawPath(path, Paint()..color = color.withValues(alpha: 0.9));
+        );
+      }
+      canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.9));
     case StrokeBrush.highlighter:
       // Multiply tints the paper and leaves dark ink dark. On the live
       // layer there is nothing under it to multiply, so it shows as a

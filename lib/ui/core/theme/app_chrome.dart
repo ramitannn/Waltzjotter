@@ -21,9 +21,9 @@ class AppChrome extends ThemeExtension<AppChrome> {
 
   static const dark = AppChrome(
     paper: AppColors.darkCanvas,
-    surface: Color(0xFF2C2C2E),
-    border: Color(0x24FFFFFF),
-    text: Color(0xFFF2F2F7),
+    surface: Color(0xFF252528),
+    border: Color(0xFF3A3A3F),
+    text: Color(0xFFF5F5F5),
   );
 
   final Color paper;

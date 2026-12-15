@@ -45,7 +45,10 @@ Future<bool> confirmDelete(BuildContext context, String what) async {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.red.shade700,
+            foregroundColor: Colors.white,
+          ),
           onPressed: () => Navigator.of(c).pop(true),
           child: const Text('Delete'),
         ),

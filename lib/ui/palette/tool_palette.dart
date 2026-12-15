@@ -91,7 +91,9 @@ class ToolPalette extends StatelessWidget {
                 ),
               ),
               const _Divider(),
-              for (final t in InkTool.values)
+              for (final t in InkTool.values) ...[
+                // Drawing tools above, eraser and lasso below.
+                if (t == InkTool.eraser) const _Divider(),
                 _ToolButton(
                   tool: t,
                   color: settings.colorOf(t),
@@ -99,6 +101,7 @@ class ToolPalette extends StatelessWidget {
                   pointsRight: dockedLeft,
                   onTap: () => onChanged(settings.withTool(t)),
                 ),
+              ],
               if (tool.draws) ...[
                 const _Divider(),
                 SizedBox(
@@ -124,6 +127,11 @@ class ToolPalette extends StatelessWidget {
               if (tool.hasThickness) ...[
                 const _Divider(),
                 _ThicknessPreview(settings: settings),
+                _SizePresets(
+                  range: range,
+                  value: settings.currentThickness,
+                  onPick: (v) => onChanged(settings.withThickness(v)),
+                ),
                 const SizedBox(height: 4),
                 SizedBox(
                   height: 84,
@@ -274,9 +282,20 @@ class _ToolButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nib = SizedBox(
-      width: 48,
-      height: 36,
+    final accent = Theme.of(context).colorScheme.primary;
+    final nib = AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      width: 52,
+      height: 40,
+      margin: const EdgeInsets.symmetric(vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+      decoration: BoxDecoration(
+        color: selected ? accent.withValues(alpha: 0.12) : null,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: selected ? accent.withValues(alpha: 0.45) : Colors.transparent,
+        ),
+      ),
       child: CustomPaint(painter: _NibPainter(tool, color)),
     );
     return Tooltip(
@@ -631,6 +650,65 @@ class _EraserModeButton extends StatelessWidget {
               fontSize: 11,
               fontWeight: FontWeight.w600,
               color: selected ? chrome.surface : const Color(0xFF8E8E93),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small, medium and large: one tap to a common size for the tool.
+class _SizePresets extends StatelessWidget {
+  const _SizePresets({
+    required this.range,
+    required this.value,
+    required this.onPick,
+  });
+
+  final ({double min, double max}) range;
+  final double value;
+  final ValueChanged<double> onPick;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _preset(context, 'Small', 0.1),
+      _preset(context, 'Medium', 0.3),
+      _preset(context, 'Large', 0.6),
+    ],
+  );
+
+  /// A preset at [fraction] of the tool's range, shown as its initial.
+  Widget _preset(BuildContext context, String label, double fraction) {
+    final size = (range.min + (range.max - range.min) * fraction)
+        .roundToDouble();
+    final on = (value - size).abs() < 0.5;
+    final accent = Theme.of(context).colorScheme.primary;
+    return Semantics(
+      button: true,
+      label: 'Size $label',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () => onPick(size),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: 20,
+          height: 20,
+          margin: const EdgeInsets.all(1),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on ? accent.withValues(alpha: 0.15) : null,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label[0],
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: on ? accent : const Color(0xFF8E8E93),
             ),
           ),
         ),

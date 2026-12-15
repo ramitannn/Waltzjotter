@@ -38,6 +38,7 @@ import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
 import 'package:waltzjotter/ui/canvas/painting/object_painting.dart';
 import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 import 'package:waltzjotter/ui/canvas/selection_frame.dart';
+import 'package:waltzjotter/ui/canvas/shortcuts_sheet.dart';
 import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 import 'package:waltzjotter/ui/canvas/zoom_indicator.dart';
 import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
@@ -1298,12 +1299,31 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                 Positioned(
                   left: 16,
                   bottom: 16,
-                  child: ZoomIndicator(
-                    camera: _camera,
-                    onReset: _resetZoom,
-                    onZoomIn: () => _zoomStep(1.25),
-                    onZoomOut: () => _zoomStep(0.8),
-                    onShowAll: _showAll,
+                  child: Row(
+                    children: [
+                      ZoomIndicator(
+                        camera: _camera,
+                        onReset: _resetZoom,
+                        onZoomIn: () => _zoomStep(1.25),
+                        onZoomOut: () => _zoomStep(0.8),
+                        onShowAll: _showAll,
+                      ),
+                      const SizedBox(width: 8),
+                      Material(
+                        color: AppChrome.of(context).surface,
+                        shape: CircleBorder(
+                          side: BorderSide(color: AppChrome.of(context).border),
+                        ),
+                        elevation: 2,
+                        shadowColor: const Color(0x33000000),
+                        child: IconButton(
+                          tooltip: 'Keyboard shortcuts',
+                          icon: const Icon(Icons.question_mark, size: 16),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => unawaited(showShortcuts(context)),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 ListenableBuilder(
@@ -1345,7 +1365,21 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Same pill as the page header, so the tools read as one group.
+    return Material(
+      color: AppChrome.of(context).surface,
+      elevation: 2,
+      borderRadius: BorderRadius.circular(24),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: _tools(context),
+      ),
+    );
+  }
+
+  Widget _tools(BuildContext context) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         PopupMenuButton<VoidCallback>(
           tooltip: 'Insert',
@@ -1434,7 +1468,10 @@ class _TopBar extends StatelessWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.of(c).pop(true),
             child: const Text('Clear'),
           ),

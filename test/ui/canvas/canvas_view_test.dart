@@ -159,6 +159,25 @@ void main() {
     expect(x('Eraser (E)'), eraserIdle);
   });
 
+  testWidgets('size presets set the thickness', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
+    double thickness() => tester.widget<Slider>(find.byType(Slider)).value;
+    await tester.tap(find.bySemanticsLabel('Size Large'));
+    await tester.pump();
+    expect(thickness(), 15); // pen: 1 + 23 * 0.6, rounded
+    await tester.tap(find.bySemanticsLabel('Size Small'));
+    await tester.pump();
+    expect(thickness(), 3);
+  });
+
+  testWidgets('? lists the keyboard shortcuts', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
+    await tester.tap(find.byTooltip('Keyboard shortcuts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Highlighter'), findsOneWidget);
+    expect(find.text('Ctrl+Z'), findsOneWidget);
+  });
+
   testWidgets('grid toggles from the top bar', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: CanvasView()));
     await tester.tap(find.byTooltip('Grid'));
