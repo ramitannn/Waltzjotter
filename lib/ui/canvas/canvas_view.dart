@@ -243,6 +243,33 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
     _camera.value = _cam.zoomTo(_viewport.width / 2, _viewport.height / 2, 1);
   }
 
+  void _zoomStep(double factor) {
+    _wheelTicker.stop();
+    _wheelPending = 1;
+    _zoom(Offset(_viewport.width / 2, _viewport.height / 2), factor);
+  }
+
+  /// Frames everything on the page, never zooming in past 100%.
+  void _showAll() {
+    final objects = _ink.page.objects;
+    if (objects.isEmpty || _viewport.isEmpty) return _resetZoom();
+    _wheelTicker.stop();
+    _wheelPending = 1;
+    final b = objects.map((o) => o.bounds).reduce((a, c) => a.union(c));
+    const pad = 48.0;
+    final scale = math
+        .min(
+          (_viewport.width - pad * 2) / math.max(b.width, 1),
+          (_viewport.height - pad * 2) / math.max(b.height, 1),
+        )
+        .clamp(Camera.minScale, 1.0);
+    _camera.value = Camera(
+      x: _viewport.width / 2 - (b.left + b.width / 2) * scale,
+      y: _viewport.height / 2 - (b.top + b.height / 2) * scale,
+      scale: scale,
+    );
+  }
+
   // Ruler.
 
   /// Screen-fixed ruler, or null when hidden.
@@ -1252,7 +1279,13 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                 Positioned(
                   left: 16,
                   bottom: 16,
-                  child: ZoomIndicator(camera: _camera, onReset: _resetZoom),
+                  child: ZoomIndicator(
+                    camera: _camera,
+                    onReset: _resetZoom,
+                    onZoomIn: () => _zoomStep(1.25),
+                    onZoomOut: () => _zoomStep(0.8),
+                    onShowAll: _showAll,
+                  ),
                 ),
                 ListenableBuilder(
                   listenable: Listenable.merge([_ink.selectionBounds, _camera]),
@@ -1347,10 +1380,39 @@ class _TopBar extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(width: 8),
-        FilledButton(onPressed: ink.clear, child: const Text('Clear')),
+        const SizedBox(height: 24, child: VerticalDivider(width: 16)),
+        IconButton(
+          tooltip: 'Clear page',
+          icon: const Icon(Icons.delete_sweep_outlined),
+          onPressed: () => _confirmClear(context),
+        ),
       ],
     );
+  }
+
+  Future<void> _confirmClear(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Clear this page?'),
+        content: const Text(
+          'Removes everything on the page. Ctrl+Z brings it back until you '
+          'leave the page.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(c).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.of(c).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (ok ?? false) ink.clear();
   }
 }
 

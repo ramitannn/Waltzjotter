@@ -204,8 +204,13 @@ class _LibraryViewState extends State<LibraryView> {
                 child: _query.isNotEmpty
                     ? _results(context)
                     : section == null
-                    ? Center(
-                        child: FilledButton.icon(
+                    ? _emptyHint(
+                        context,
+                        icon: Icons.folder_outlined,
+                        title: 'No sections yet',
+                        hint:
+                            'Sections hold your pages, like tabs in a binder.',
+                        action: FilledButton.icon(
                           onPressed: _newSection,
                           icon: const Icon(Icons.add),
                           label: const Text('New section'),
@@ -236,28 +241,40 @@ class _LibraryViewState extends State<LibraryView> {
             style: theme.headlineSmall,
           ),
         ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            children: [
-              for (final h in hits)
-                ListTile(
-                  leading: const Icon(Icons.description_outlined),
-                  title: Text(h.page.title),
-                  subtitle: Text(
-                    [
-                      '${h.notebook.title} › ${h.section.title}',
-                      if (h.snippet.isNotEmpty) h.snippet,
-                    ].join('\n'),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+        if (hits.isEmpty)
+          Expanded(
+            child: _emptyHint(
+              context,
+              icon: Icons.search_off,
+              title: 'Nothing found',
+              hint:
+                  'Search looks at page titles and typed text, '
+                  'not handwriting. Use To text on ink to make it searchable.',
+            ),
+          )
+        else
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              children: [
+                for (final h in hits)
+                  ListTile(
+                    leading: const Icon(Icons.description_outlined),
+                    title: Text(h.page.title),
+                    subtitle: Text(
+                      [
+                        '${h.notebook.title} › ${h.section.title}',
+                        if (h.snippet.isNotEmpty) h.snippet,
+                      ].join('\n'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    isThreeLine: h.snippet.isNotEmpty,
+                    onTap: () => _open(h.page),
                   ),
-                  isThreeLine: h.snippet.isNotEmpty,
-                  onTap: () => _open(h.page),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -407,7 +424,7 @@ class _LibraryViewState extends State<LibraryView> {
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
               ),
-              FilledButton.icon(
+              FilledButton.tonalIcon(
                 onPressed: () => _newPage(section),
                 icon: const Icon(Icons.add),
                 label: const Text('New page'),
@@ -417,7 +434,14 @@ class _LibraryViewState extends State<LibraryView> {
         ),
         Expanded(
           child: section.pages.isEmpty
-              ? const Center(child: Text('No pages yet'))
+              ? _emptyHint(
+                  context,
+                  icon: Icons.edit_note,
+                  title: 'No pages yet',
+                  hint:
+                      'Each page is an infinite canvas. '
+                      'Write with the pen, pan and zoom with your fingers.',
+                )
               : GridView.extent(
                   padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
                   maxCrossAxisExtent: 220,
@@ -431,6 +455,37 @@ class _LibraryViewState extends State<LibraryView> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _emptyHint(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String hint,
+    Widget? action,
+  }) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 48, color: muted),
+            const SizedBox(height: 12),
+            Text(title, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              hint,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+            ),
+            if (action != null) ...[const SizedBox(height: 16), action],
+          ],
+        ),
+      ),
     );
   }
 

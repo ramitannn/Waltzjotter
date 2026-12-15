@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/domain/geometry/box.dart';
 import 'package:waltzjotter/domain/geometry/ruler.dart';
 import 'package:waltzjotter/domain/models/canvas_object.dart';
 import 'package:waltzjotter/domain/models/page_content.dart';
@@ -12,8 +13,48 @@ import 'package:waltzjotter/ui/canvas/canvas_view.dart';
 void main() {
   testWidgets('canvas opens at 100%', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: CanvasView()));
-    expect(find.text('Clear'), findsOneWidget);
+    expect(find.byTooltip('Clear page'), findsOneWidget);
     expect(find.text('100%'), findsOneWidget);
+  });
+
+  testWidgets('Clear asks first and Ctrl+Z brings the page back', (
+    tester,
+  ) async {
+    final page = PageContent([
+      TextBlock(
+        box: const Box(x: 0, y: 0, width: 100, height: 40),
+        text: 'keep me',
+      ),
+    ]);
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await tester.tap(find.byTooltip('Clear page'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(page.objects, hasLength(1));
+
+    await tester.tap(find.byTooltip('Clear page'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Clear'));
+    await tester.pumpAndSettle();
+    expect(page.objects, isEmpty);
+  });
+
+  testWidgets('Show everything zooms out to fit wide content', (tester) async {
+    final page = PageContent([
+      TextBlock(
+        box: const Box(x: 2000, y: 1000, width: 4000, height: 200),
+        text: 'wide',
+      ),
+    ]);
+    await tester.pumpWidget(MaterialApp(home: CanvasView(page: page)));
+    await tester.tap(find.text('100%'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show everything'));
+    await tester.pumpAndSettle();
+    // 800 px test window less 48 px padding each side, over 4000 units.
+    expect(find.text('18%'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
   });
 
   testWidgets('wheel zoom eases in, indicator tap resets', (tester) async {
@@ -28,7 +69,9 @@ void main() {
     expect(find.text('165%'), findsOneWidget);
 
     await tester.tap(find.text('165%'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zoom to 100%'));
+    await tester.pumpAndSettle();
     expect(find.text('100%'), findsOneWidget);
     // Let the settle timer fire.
     await tester.pump(const Duration(milliseconds: 200));

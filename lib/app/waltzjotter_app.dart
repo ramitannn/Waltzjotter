@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
+import 'package:waltzjotter/data/services/window_caption.dart';
+import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 import 'package:waltzjotter/ui/library/library_view.dart';
 
@@ -20,6 +24,16 @@ class WaltzjotterApp extends StatelessWidget {
         darkTheme: AppTheme.dark(),
         // 'system' follows the Windows light or dark setting.
         themeMode: ThemeMode.values.asNameMap()[theme] ?? ThemeMode.system,
+        // Title bar follows the chrome, including the in-app theme.
+        builder: (context, child) {
+          unawaited(
+            WindowCaption.set(
+              AppChrome.of(context).surface.toARGB32(),
+              dark: Theme.of(context).brightness == Brightness.dark,
+            ),
+          );
+          return child!;
+        },
         home: LibraryView(repository: repository),
       ),
     );

@@ -8,7 +8,7 @@ Read this first in every new session, then [CLAUDE.md](CLAUDE.md) (commands, arc
 - **Last session:** 2026-12-15.
 - **State:** `flutter analyze` clean, 170 tests pass, release build OK.
 - **Not yet checked on the Spin 3:** "Predict pen tip" toggle and the stroke path cache.
-- **Git:** `main`, remote `origin` = https://github.com/ramitannn/Waltzjotter.git. Four commits not pushed (`4479239` to the latest). The user pushes.
+- **Git:** `main`, remote `origin` = https://github.com/ramitannn/Waltzjotter.git. Latest commit not pushed. The user pushes.
 - **What runs:** library home (notebooks, sections, page grid with light and dark thumbnails, search with Ctrl+F, Settings dialog for theme, backup, restore and a disabled sync row). A page opens in `PageScreen`: infinite canvas, autosave, rename, PDF export. Canvas: pen, marker, highlighter, pencil, crayon, stroke and partial eraser, select tool (move, resize, rotate any object), sticky notes, text, shapes, pictures (insert, paste, drop), ruler, shape snapping, handwriting to text, undo/redo, dark paper.
 
 ## Project in one paragraph
@@ -45,6 +45,8 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Shape snapping: hold still 0.5 s; result is clean ink, not a shape object (user's choice) | Keeps brush look and partial eraser. Risk: a large letter held still can snap. |
 | Dark mode: chrome plus dark paper; stored colours unchanged, near-black ink shown near-white | PDF stays light. Sticky notes keep their pastel paper. |
 | Theme lives in `settings.json`, not `library.json` | Backups never carry preferences. |
+| Second critique rejected in part: no page boundary or default grid (infinite canvas by design), no bundled Inter font (Segoe UI is native and needs no asset), shapes and text stay in the Insert menu (as in Freeform), palette already groups tools, colours and size with a slide-out active nib | Critique was written from an older screenshot; tooltips, active state, colour picker and thumbnails already existed |
+| Title bar: native bar tinted through DWM (`DWMWA_CAPTION_COLOR`), not a custom Flutter title bar (user's choice) | No package; keeps native buttons, drag and Snap Layouts. Re-applied after `WM_DWMCOLORIZATIONCOLORCHANGED`, because the template resets the bar to the Windows theme. Windows 10 ignores the colour |
 | Page card's menu is faint until hovered, never hidden | A finger cannot hover on the Spin 3. |
 | Tune settings (pressure curve, barrel button, prediction) reset on each start | Not persisted yet; nobody has asked. |
 
@@ -53,7 +55,7 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Package | Purpose |
 |---|---|
 | Riverpod | State management (fallback: plain `ChangeNotifier`) |
-| window_manager | Title bar seam, window size memory |
+| window_manager | Window size memory (title bar no longer needs it) |
 
 ## Open work
 
@@ -61,7 +63,28 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 - [ ] If lag remains: the 19 slow frames are neither build nor raster time; likely `toImageSync` GPU work. One 135 ms frame is probably first paint on page open (every visible stroke builds its outline and path).
 - [ ] Memory cost of cached paths on the Spin 3 not measured. If tight, keep paths only near the view.
 - [ ] Sync: placeholder only. Recommended when built: a library-folder setting so the library can live in OneDrive (no package, one device at a time). A cloud backend needs ids, accounts and conflict merging.
-- [ ] Critique leftovers: softer New page button, empty-state hints, title bar seam (needs `window_manager`).
+
+### Design critiques
+
+Library (first critique):
+- [x] Settings dialog, dark previews, card hover menu, muted dates, search fill and Ctrl+F badge, section pill
+- [x] Softer New page button (tonal)
+- [x] Empty-state hints: empty section, no sections, no search hits (says handwriting is not searched)
+- [x] Title bar seam: the native bar is tinted to `chrome.surface` and follows the in-app theme (`WindowCaption` -> `waltzjotter/window` channel -> DWM caption colour in `flutter_window.cpp`; no package). Windows 11 only
+- [x] User check: title bar and library polish (2026-12-15, "working great")
+
+Canvas (second critique):
+- [x] Clear demoted to an icon after a separator, with a confirm dialog (Ctrl+Z still restores)
+- [x] Zoom badge opens a menu: zoom in, zoom out, 100%, show everything (never past 100%)
+- [x] Tooltips on icon buttons (already there)
+- [x] Active tool state (already there: selected nib slides out)
+- [x] Custom colour picker, page thumbnails, undo shortcuts, theme tokens (already there)
+- [ ] "Saved" indicator in the page header (optional)
+- [ ] Single-key tool shortcuts, e.g. P pen, E eraser (optional; keyboard only)
+- [ ] Optional grid toggle (optional feature)
+- [ ] User check in the app, light and dark: Clear, zoom menu, empty states
+- [ ] Commit
+- Won't do: page boundary (infinite canvas by design), bundled Inter font (Segoe UI is native), shapes and text in the palette (stay in Insert, as in Freeform), the critique's colour values (theme tokens exist)
 
 ## Known gaps
 
@@ -95,4 +118,4 @@ Not covered in CLAUDE.md:
 - **2026-12-11:** Pen spike, delegated ink trail (rejected), tools and palette, smooth outlines, step 1 camera with raster cache, step 2 pen engine (packed strokes, partial eraser, barrel button, lasso), step 3 document model and page codec, step 4 brushes and palette.
 - **2026-12-12:** Fixed the release-only accessibility crash (merged OverlayPortal semantics). Committed step 4.
 - **2026-12-14:** Steps 4b-8: ruler, plain-file library with autosave and PDF, canvas objects, backup and thumbnails, search, handwriting to text, shape snapping, dark mode, focus fix, sync placeholder, Settings dialog.
-- **2026-12-15:** Library polish and dark previews (committed `de723b7`). Predict pen tip toggle. Profiled lag on 5,000 synthetic strokes and added the stroke path cache: frames over budget 27 -> 19, build p99 8.4 -> 2.9 ms, total p99 33.8 -> 21.8 ms. Compacted this handoff (304 -> about 110 lines; details now in git history). Committed.
+- **2026-12-15:** Library polish and dark previews (committed `de723b7`). Predict pen tip toggle. Profiled lag on 5,000 synthetic strokes and added the stroke path cache: frames over budget 27 -> 19, build p99 8.4 -> 2.9 ms, total p99 33.8 -> 21.8 ms. Compacted this handoff (304 -> about 110 lines; details now in git history). Committed. Then: tonal New page button, empty-state hints, confirmed Clear, zoom menu. 172 tests pass, release build OK. Then the title bar tint. 173 tests pass, release build OK. Not committed, not seen by the user.
