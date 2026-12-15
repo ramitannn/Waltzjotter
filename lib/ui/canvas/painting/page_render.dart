@@ -11,7 +11,8 @@ import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
 import 'package:waltzjotter/ui/canvas/painting/object_painting.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 
-/// The page drawn on paper colour, cropped to its content plus a margin:
+/// The page drawn on paper colour (dark paper and ink if [dark], see
+/// `inkColor`), cropped to its content plus a margin:
 /// [pixelsPerUnit] image pixels per page unit, less if the longer side
 /// would pass [maxSide] pixels. Also returns the cropped area's size in
 /// page units. Null when the page is empty. Dispose the image.
@@ -19,6 +20,7 @@ Future<({ui.Image image, double width, double height})?> renderPage(
   PageContent page, {
   required double pixelsPerUnit,
   required int maxSide,
+  bool dark = false,
 }) async {
   Bounds? content;
   for (final o in page.objects) {
@@ -35,12 +37,12 @@ Future<({ui.Image image, double width, double height})?> renderPage(
 
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder)
-    ..drawColor(AppColors.canvas, BlendMode.src)
+    ..drawColor(dark ? AppColors.darkCanvas : AppColors.canvas, BlendMode.src)
     ..scale(scale)
     ..translate(-area.left, -area.top);
   final map = (scale: scale, dx: -area.left * scale, dy: -area.top * scale);
   for (final o in page.objects) {
-    paintObject(canvas, o, map);
+    paintObject(canvas, o, map, dark: dark);
   }
   final picture = recorder.endRecording();
   final image = await picture.toImage(
@@ -52,8 +54,8 @@ Future<({ui.Image image, double width, double height})?> renderPage(
 }
 
 /// A small PNG preview of the page for the library, or null if empty.
-Future<Uint8List?> pageThumbnail(PageContent page) async {
-  final r = await renderPage(page, pixelsPerUnit: 1, maxSide: 480);
+Future<Uint8List?> pageThumbnail(PageContent page, {bool dark = false}) async {
+  final r = await renderPage(page, pixelsPerUnit: 1, maxSide: 480, dark: dark);
   if (r == null) return null;
   final png = await r.image.toByteData(format: ui.ImageByteFormat.png);
   r.image.dispose();

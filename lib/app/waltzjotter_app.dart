@@ -11,13 +11,17 @@ class WaltzjotterApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Waltzjotter',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      // Follows the Windows light or dark setting.
-      darkTheme: AppTheme.dark(),
-      home: LibraryView(repository: repository),
+    return ValueListenableBuilder(
+      valueListenable: repository.theme,
+      builder: (context, theme, _) => MaterialApp(
+        title: 'Waltzjotter',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        // 'system' follows the Windows light or dark setting.
+        themeMode: ThemeMode.values.asNameMap()[theme] ?? ThemeMode.system,
+        home: LibraryView(repository: repository),
+      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:waltzjotter/data/services/backup_codec.dart';
 import 'package:waltzjotter/data/services/page_codec.dart';
 import 'package:waltzjotter/domain/models/library.dart';
@@ -14,7 +15,10 @@ import 'package:waltzjotter/domain/models/page_content.dart';
 /// - `pages/<id>.wjp`: one [PageCodec] blob per page, read only when the
 ///   page opens.
 /// - `images/<id>.<ext>`: pictures placed on pages, by image id.
-/// - `thumbs/<id>.png`: page previews for the library grid.
+/// - `thumbs/<id>.png`, `thumbs/<id>-dark.png`: page previews for the
+///   library grid, on light and on dark paper.
+/// - `settings.json`: app preferences, kept apart so backups never carry
+///   them.
 ///
 /// Every write goes to a temporary file that then replaces the real one,
 /// so a crash mid-write never leaves a half-written file. A file that
@@ -47,6 +51,33 @@ class LibraryRepository {
 
   String _path(String a, [String? b]) =>
       [root.path, a, ?b].join(Platform.pathSeparator);
+
+  // Preferences.
+
+  /// Light or dark: 'system' (follow Windows), 'light' or 'dark'. Saved
+  /// to `settings.json` on every change.
+  late final ValueNotifier<String> theme = ValueNotifier(_loadTheme())
+    ..addListener(
+      () => _writeAtomic(
+        File(_path('settings.json')),
+        utf8.encode(jsonEncode({'theme': theme.value})),
+      ),
+    );
+
+  String _loadTheme() {
+    final file = File(_path('settings.json'));
+    if (file.existsSync()) {
+      try {
+        if (jsonDecode(file.readAsStringSync()) case {'theme': final String t}
+            when const {'system', 'light', 'dark'}.contains(t)) {
+          return t;
+        }
+      } on FormatException {
+        _quarantine(file);
+      }
+    }
+    return 'system';
+  }
 
   // Index.
 
@@ -210,7 +241,11 @@ class LibraryRepository {
   }
 
   void _deleteContent(PageInfo page) {
-    for (final f in [_pageFile(page), thumbnailFile(page)]) {
+    for (final f in [
+      _pageFile(page),
+      thumbnailFile(page),
+      thumbnailFile(page, dark: true),
+    ]) {
       if (f.existsSync()) f.deleteSync();
     }
   }
@@ -239,12 +274,15 @@ class LibraryRepository {
 
   // Thumbnails.
 
-  File thumbnailFile(PageInfo page) => File(_path('thumbs', '${page.id}.png'));
+  /// The page's preview, on dark paper if [dark]. Backups carry only the
+  /// light one; the dark one is redrawn when the page is next left.
+  File thumbnailFile(PageInfo page, {bool dark = false}) =>
+      File(_path('thumbs', '${page.id}${dark ? '-dark' : ''}.png'));
 
   /// Stores the page's preview, or removes it when [png] is null (empty
   /// page).
-  void saveThumbnail(PageInfo page, Uint8List? png) {
-    final f = thumbnailFile(page);
+  void saveThumbnail(PageInfo page, Uint8List? png, {bool dark = false}) {
+    final f = thumbnailFile(page, dark: dark);
     if (png != null) {
       _writeAtomic(f, png);
     } else if (f.existsSync()) {
@@ -267,8 +305,13 @@ class LibraryRepository {
       if (!dir.existsSync()) continue;
       for (final f in dir.listSync().whereType<File>()) {
         final name = f.uri.pathSegments.last;
-        // Skip half-written and quarantined files.
-        if (name.endsWith('.tmp') || name.contains('.corrupt-')) continue;
+        // Skip half-written and quarantined files, and dark previews
+        // (redrawn on demand).
+        if (name.endsWith('.tmp') ||
+            name.contains('.corrupt-') ||
+            name.endsWith('-dark.png')) {
+          continue;
+        }
         files['$folder/$name'] = f.readAsBytesSync();
       }
     }

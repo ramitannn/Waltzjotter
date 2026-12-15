@@ -96,10 +96,16 @@ class _PageScreenState extends State<PageScreen> {
   Future<void> _leave() async {
     _save();
     final repo = widget.repository;
-    final thumb = repo.thumbnailFile(_page);
-    if (_edited || !thumb.existsSync()) {
+    // Light and dark previews, so the library matches either theme.
+    for (final dark in const [false, true]) {
+      final thumb = repo.thumbnailFile(_page, dark: dark);
+      if (!_edited && thumb.existsSync()) continue;
       try {
-        repo.saveThumbnail(_page, await pageThumbnail(_content));
+        repo.saveThumbnail(
+          _page,
+          await pageThumbnail(_content, dark: dark),
+          dark: dark,
+        );
         await FileImage(thumb).evict();
       } on FileSystemException {
         // Only the preview is lost; the page itself is saved.

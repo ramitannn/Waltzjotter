@@ -33,4 +33,38 @@ void main() {
       expect(await pageThumbnail(PageContent()), isNull);
     });
   });
+
+  testWidgets('a dark render uses dark paper and light ink', (tester) async {
+    await tester.runAsync(() async {
+      final line = Stroke.sealed(
+        brush: StrokeBrush.pen,
+        color: 0xFF000000,
+        minWidth: 8,
+        maxWidth: 8,
+        unit: 1,
+        samples: Float32List.fromList([0, 0, 1, 0, 100, 0, 1, 50]),
+      );
+      Future<List<int>> pixels({required bool dark}) async {
+        final r = (await renderPage(
+          PageContent([line]),
+          pixelsPerUnit: 1,
+          maxSide: 480,
+          dark: dark,
+        ))!;
+        final rgba = (await r.image.toByteData())!.buffer.asUint8List();
+        final w = r.image.width;
+        final mid = (r.image.height ~/ 2) * w + w ~/ 2;
+        r.image.dispose();
+        // Corner (paper) red, then the middle of the line (ink) red.
+        return [rgba[0], rgba[mid * 4]];
+      }
+
+      final light = await pixels(dark: false);
+      final dark = await pixels(dark: true);
+      expect(light[0], greaterThan(240)); // light paper
+      expect(light[1], lessThan(40)); // black ink
+      expect(dark[0], lessThan(40)); // dark paper
+      expect(dark[1], greaterThan(220)); // ink shows near-white
+    });
+  });
 }

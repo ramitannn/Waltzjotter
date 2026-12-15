@@ -69,6 +69,16 @@ void main() {
     expect(LibraryRepository(dir).notebooks.single.sections, hasLength(1));
   });
 
+  test('theme defaults to system; a corrupt settings file is kept aside', () {
+    expect(LibraryRepository(dir).theme.value, 'system');
+    File('${dir.path}/settings.json').writeAsStringSync('{not json');
+    expect(LibraryRepository(dir).theme.value, 'system');
+    expect(
+      dir.listSync().map((f) => f.path).where((p) => p.contains('corrupt')),
+      hasLength(1),
+    );
+  });
+
   test('a corrupt index is kept aside, not overwritten', () {
     File('${dir.path}/library.json').writeAsStringSync('{"version": 1, "no');
     final repo = LibraryRepository(dir);
@@ -165,14 +175,24 @@ void main() {
     expect(File('${dir.path}/library.json').readAsStringSync(), before);
   });
 
-  test('deleting a page deletes its thumbnail', () {
+  test('deleting a page deletes both thumbnails; backups skip the dark', () {
     final repo = LibraryRepository(dir);
     final section = repo.notebooks.single.sections.single;
     final page = repo.addPage(section, 'P');
-    repo.saveThumbnail(page, Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]));
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]);
+    repo
+      ..saveThumbnail(page, png)
+      ..saveThumbnail(page, png, dark: true);
     expect(repo.thumbnailFile(page).existsSync(), isTrue);
+    expect(repo.thumbnailFile(page, dark: true).existsSync(), isTrue);
+    expect(
+      BackupCodec.decode(repo.exportBackup()).keys
+          .where((k) => k.startsWith('thumbs/')),
+      ['thumbs/${page.id}.png'],
+    );
     repo.deletePage(section, page);
     expect(repo.thumbnailFile(page).existsSync(), isFalse);
+    expect(repo.thumbnailFile(page, dark: true).existsSync(), isFalse);
   });
 
   test('saving stores the page text; old pages are filled in once', () {

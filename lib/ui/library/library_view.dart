@@ -10,6 +10,7 @@ import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
 import 'package:waltzjotter/ui/library/dialogs.dart';
 import 'package:waltzjotter/ui/library/page_screen.dart';
+import 'package:waltzjotter/ui/settings/settings_dialog.dart';
 
 /// Home screen: a sidebar with the notebook switcher and the notebook's
 /// sections, and a grid of the selected section's pages.
@@ -317,12 +318,17 @@ class _LibraryViewState extends State<LibraryView> {
                 focusNode: _searchFocus,
                 onChanged: _onSearchChanged,
                 decoration: InputDecoration(
-                  hintText: 'Search (Ctrl+F)',
+                  hintText: 'Search',
                   prefixIcon: const Icon(Icons.search),
                   isDense: true,
-                  border: const OutlineInputBorder(),
+                  filled: true,
+                  fillColor: chrome.text.withValues(alpha: 0.06),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
                   suffixIcon: _search.text.isEmpty
-                      ? null
+                      ? _KeyHint('Ctrl+F', color: chrome.text)
                       : IconButton(
                           tooltip: 'Clear search',
                           icon: const Icon(Icons.close),
@@ -333,12 +339,13 @@ class _LibraryViewState extends State<LibraryView> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 8, 0),
+            padding: const EdgeInsets.fromLTRB(24, 0, 8, 0),
             child: Row(
               children: [
                 Text('Sections', style: Theme.of(context).textTheme.labelLarge),
                 const Spacer(),
                 IconButton(
+                  visualDensity: VisualDensity.compact,
                   tooltip: 'New section',
                   icon: const Icon(Icons.add),
                   onPressed: _newSection,
@@ -353,9 +360,10 @@ class _LibraryViewState extends State<LibraryView> {
                 for (final s in _notebook.sections)
                   ListTile(
                     selected: s == _section,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                    // Soft pill behind the open section.
+                    selectedTileColor: AppColors.accent.withValues(alpha: 0.12),
+                    visualDensity: VisualDensity.compact,
+                    shape: const StadiumBorder(),
                     title: Text(s.title, overflow: TextOverflow.ellipsis),
                     onTap: () => setState(() => _section = s),
                     trailing: _menu([
@@ -367,22 +375,15 @@ class _LibraryViewState extends State<LibraryView> {
             ),
           ),
           const Divider(height: 1),
-          // Placeholder: sync is planned, not built (see HANDOFF.md).
-          const ListTile(
-            enabled: false,
-            leading: Icon(Icons.cloud_sync_outlined),
-            title: Text('Sync'),
-            subtitle: Text('Coming soon'),
-          ),
           ListTile(
-            leading: const Icon(Icons.archive_outlined),
-            title: const Text('Back up library'),
-            onTap: _backUp,
-          ),
-          ListTile(
-            leading: const Icon(Icons.unarchive_outlined),
-            title: const Text('Restore from backup'),
-            onTap: _restore,
+            leading: const Icon(Icons.settings_outlined),
+            title: const Text('Settings'),
+            onTap: () => showSettings(
+              context,
+              theme: _repo.theme,
+              onBackUp: _backUp,
+              onRestore: _restore,
+            ),
           ),
           const SizedBox(height: 8),
         ],
@@ -391,6 +392,7 @@ class _LibraryViewState extends State<LibraryView> {
   }
 
   Widget _pages(BuildContext context, Section section) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -424,19 +426,29 @@ class _LibraryViewState extends State<LibraryView> {
                   crossAxisSpacing: 16,
                   children: [
                     for (final p in section.pages)
-                      _PageCard(
-                        page: p,
-                        thumbnail: _repo.thumbnailFile(p),
-                        onOpen: () => _open(p),
-                        menu: _menu([
-                          ('Rename', () => _renamePage(p)),
-                          ('Delete', () => _deletePage(section, p)),
-                        ]),
-                      ),
+                      _card(section, p, dark: dark),
                   ],
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _card(Section section, PageInfo p, {required bool dark}) {
+    final light = _repo.thumbnailFile(p);
+    final darkThumb = _repo.thumbnailFile(p, dark: true);
+    // In dark mode, the light preview shows until the dark one is first
+    // drawn; with no preview at all, the theme's own paper shows.
+    final useDark = dark && (darkThumb.existsSync() || !light.existsSync());
+    return _PageCard(
+      page: p,
+      thumbnail: useDark ? darkThumb : light,
+      darkPaper: useDark,
+      onOpen: () => _open(p),
+      menu: _menu([
+        ('Rename', () => _renamePage(p)),
+        ('Delete', () => _deletePage(section, p)),
+      ]),
     );
   }
 
@@ -451,10 +463,11 @@ class _LibraryViewState extends State<LibraryView> {
       );
 }
 
-class _PageCard extends StatelessWidget {
+class _PageCard extends StatefulWidget {
   const _PageCard({
     required this.page,
     required this.thumbnail,
+    required this.darkPaper,
     required this.onOpen,
     required this.menu,
   });
@@ -463,67 +476,132 @@ class _PageCard extends StatelessWidget {
 
   /// Preview image; a placeholder shows until the page is first left.
   final File thumbnail;
+
+  /// The preview is drawn on dark paper.
+  final bool darkPaper;
   final VoidCallback onOpen;
   final Widget menu;
 
+  @override
+  State<_PageCard> createState() => _PageCardState();
+}
+
+class _PageCardState extends State<_PageCard> {
   static const _months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
 
+  bool _hover = false;
+
   @override
   Widget build(BuildContext context) {
     final chrome = AppChrome.of(context);
-    final d = page.modified;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      color: chrome.surface,
-      child: InkWell(
-        onTap: onOpen,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: ColoredBox(
-                color:
-                    AppColors.canvas, // thumbnails are rendered on light paper
-                child: thumbnail.existsSync()
-                    ? Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Image.file(thumbnail, fit: BoxFit.contain),
-                      )
-                    : const Icon(
-                        Icons.gesture,
-                        size: 40,
-                        color: Color(0x33000000),
+    final d = widget.page.modified;
+    final thumb = widget.thumbnail;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        color: chrome.surface,
+        elevation: _hover ? 3 : 1,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: chrome.border),
+        ),
+        child: InkWell(
+          onTap: widget.onOpen,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: ColoredBox(
+                  // The paper the preview was drawn on.
+                  color: widget.darkPaper
+                      ? AppColors.darkCanvas
+                      : AppColors.canvas,
+                  child: thumb.existsSync()
+                      ? Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Image.file(thumb, fit: BoxFit.contain),
+                        )
+                      : Icon(
+                          Icons.gesture,
+                          size: 40,
+                          color: chrome.text.withValues(alpha: 0.2),
+                        ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 0, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.page.title,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            '${d.day} ${_months[d.month - 1]} ${d.year}',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: chrome.text.withValues(alpha: 0.5),
+                                ),
+                          ),
+                        ],
                       ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(left: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          page.title,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          '${d.day} ${_months[d.month - 1]} ${d.year}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
                     ),
-                  ),
-                  menu,
-                ],
+                    // Faint until hovered, never hidden: a finger cannot
+                    // hover.
+                    AnimatedOpacity(
+                      opacity: _hover ? 1 : 0.35,
+                      duration: const Duration(milliseconds: 120),
+                      child: widget.menu,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A keyboard shortcut shown as a small muted key cap.
+class _KeyHint extends StatelessWidget {
+  const _KeyHint(this.keys, {required this.color});
+
+  final String keys;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Center(
+        widthFactor: 1,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border.all(color: color.withValues(alpha: 0.2)),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            child: Text(
+              keys,
+              style: TextStyle(
+                fontSize: 11,
+                color: color.withValues(alpha: 0.5),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

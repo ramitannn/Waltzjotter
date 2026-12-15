@@ -56,13 +56,28 @@ void main() {
     expect(find.text('No pages yet'), findsNothing);
   });
 
-  testWidgets('sync is shown as coming soon and does nothing', (tester) async {
-    await start(tester);
-    expect(find.text('Coming soon'), findsOneWidget);
-    final tile = tester.widget<ListTile>(
+  testWidgets('settings switch the theme; sync is coming soon', (tester) async {
+    final repo = await start(tester);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Back up library'), findsOneWidget);
+    expect(find.text('Restore from backup'), findsOneWidget);
+    final sync = tester.widget<ListTile>(
       find.ancestor(of: find.text('Sync'), matching: find.byType(ListTile)),
     );
-    expect(tile.enabled, isFalse);
+    expect(sync.enabled, isFalse);
+    expect(find.text('Coming soon'), findsOneWidget);
+
+    expect(repo.theme.value, 'system');
+    await tester.tap(find.text('Dark'));
+    await tester.pump();
+    expect(repo.theme.value, 'dark');
+    // Saved: a fresh repository on the same folder reads it back.
+    expect(LibraryRepository(dir).theme.value, 'dark');
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Coming soon'), findsNothing);
   });
 
   testWidgets('sections can be added and selected', (tester) async {
@@ -109,6 +124,9 @@ void main() {
   testWidgets('no orphaned semantics nodes in the library', (tester) async {
     final handle = tester.ensureSemantics();
     await start(tester);
+    await tester.pumpAndSettle();
+    expect(orphans(tester), isEmpty);
+    await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(orphans(tester), isEmpty);
     handle.dispose();
