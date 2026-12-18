@@ -398,6 +398,8 @@ class _LibraryViewState extends State<LibraryView> {
             onTap: () => showSettings(
               context,
               theme: _repo.theme,
+              grid: _repo.grid,
+              paletteSide: _repo.paletteSide,
               onBackUp: _backUp,
               onRestore: _restore,
             ),

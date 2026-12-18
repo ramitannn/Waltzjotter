@@ -79,6 +79,28 @@ void main() {
     );
   });
 
+  test('preferences are saved together and reloaded', () {
+    final repo = LibraryRepository(dir);
+    expect(repo.grid.value, 'none');
+    expect(repo.paletteSide.value, 'right');
+    repo.theme.value = 'dark';
+    repo.grid.value = 'lines';
+    repo.paletteSide.value = 'left';
+    final again = LibraryRepository(dir);
+    expect(again.theme.value, 'dark');
+    expect(again.grid.value, 'lines');
+    expect(again.paletteSide.value, 'left');
+  });
+
+  test('an unknown preference value falls back to the default', () {
+    File('${dir.path}/settings.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"grid": "hex", "theme": 3}');
+    final repo = LibraryRepository(dir);
+    expect(repo.grid.value, 'none');
+    expect(repo.theme.value, 'system');
+  });
+
   test('a corrupt index is kept aside, not overwritten', () {
     File('${dir.path}/library.json').writeAsStringSync('{"version": 1, "no');
     final repo = LibraryRepository(dir);

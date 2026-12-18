@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/ui/canvas/canvas_view.dart' show gridStyles;
 
-/// App settings: light or dark ([theme], see `LibraryRepository.theme`),
-/// and the library's backup and restore.
+/// App settings: light or dark ([theme]), page [grid] and [paletteSide]
+/// (see `LibraryRepository`), and the library's backup and restore.
 Future<void> showSettings(
   BuildContext context, {
   required ValueNotifier<String> theme,
+  required ValueNotifier<String> grid,
+  required ValueNotifier<String> paletteSide,
   required VoidCallback onBackUp,
   required VoidCallback onRestore,
 }) => showDialog<void>(
@@ -19,6 +22,8 @@ Future<void> showSettings(
     };
     return AlertDialog(
       title: const Text('Settings'),
+      // Scrolls on short windows (720 px on the Spin 3).
+      scrollable: true,
       content: SizedBox(
         width: 360,
         child: Column(
@@ -27,31 +32,45 @@ Future<void> showSettings(
           children: [
             Text('Appearance', style: heading),
             const SizedBox(height: 8),
-            ValueListenableBuilder(
-              valueListenable: theme,
-              builder: (context, value, _) => SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                    value: 'system',
-                    label: Text('System'),
-                    icon: Icon(Icons.brightness_auto_outlined),
-                  ),
-                  ButtonSegment(
-                    value: 'light',
-                    label: Text('Light'),
-                    icon: Icon(Icons.light_mode_outlined),
-                  ),
-                  ButtonSegment(
-                    value: 'dark',
-                    label: Text('Dark'),
-                    icon: Icon(Icons.dark_mode_outlined),
-                  ),
-                ],
-                selected: {value},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => theme.value = s.single,
+            _choice(theme, const [
+              ButtonSegment(
+                value: 'system',
+                label: Text('System'),
+                icon: Icon(Icons.brightness_auto_outlined),
               ),
-            ),
+              ButtonSegment(
+                value: 'light',
+                label: Text('Light'),
+                icon: Icon(Icons.light_mode_outlined),
+              ),
+              ButtonSegment(
+                value: 'dark',
+                label: Text('Dark'),
+                icon: Icon(Icons.dark_mode_outlined),
+              ),
+            ]),
+            const SizedBox(height: 20),
+            Text('Page grid', style: heading),
+            const SizedBox(height: 8),
+            _choice(grid, [
+              for (final (value, label) in gridStyles)
+                ButtonSegment(value: value, label: Text(label)),
+            ]),
+            const SizedBox(height: 20),
+            Text('Pen palette', style: heading),
+            const SizedBox(height: 8),
+            _choice(paletteSide, const [
+              ButtonSegment(
+                value: 'left',
+                label: Text('Left'),
+                icon: Icon(Icons.align_horizontal_left),
+              ),
+              ButtonSegment(
+                value: 'right',
+                label: Text('Right'),
+                icon: Icon(Icons.align_horizontal_right),
+              ),
+            ]),
             const SizedBox(height: 20),
             Text('Library', style: heading),
             ListTile(
@@ -66,7 +85,7 @@ Future<void> showSettings(
               title: const Text('Restore from backup'),
               onTap: closeThen(onRestore),
             ),
-            // Placeholder: sync is planned, not built (see HANDOFF.md).
+            // Placeholder: sync is planned, not built (see docs/HANDOFF.md).
             const ListTile(
               contentPadding: EdgeInsets.zero,
               enabled: false,
@@ -85,4 +104,18 @@ Future<void> showSettings(
       ],
     );
   },
+);
+
+/// One preference as a row of segments.
+Widget _choice(
+  ValueNotifier<String> pref,
+  List<ButtonSegment<String>> segments,
+) => ValueListenableBuilder(
+  valueListenable: pref,
+  builder: (context, value, _) => SegmentedButton<String>(
+    segments: segments,
+    selected: {value},
+    showSelectedIcon: false,
+    onSelectionChanged: (s) => pref.value = s.single,
+  ),
 );

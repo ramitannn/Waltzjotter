@@ -169,6 +169,8 @@ class _PageScreenState extends State<PageScreen> {
       page: _content,
       onEdited: _onEdited,
       onSaveImage: widget.repository.saveImage,
+      grid: widget.repository.grid,
+      paletteSide: widget.repository.paletteSide,
       header: Material(
         color: chrome.surface,
         elevation: 2,

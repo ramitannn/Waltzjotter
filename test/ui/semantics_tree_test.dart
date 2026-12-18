@@ -91,7 +91,6 @@ void main() {
       'Ruler',
       'Hide ruler',
       'Grid',
-      'Hide grid',
       'Drag to move the palette',
       'Insert',
     ]) {

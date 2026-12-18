@@ -62,6 +62,8 @@ class CanvasView extends StatefulWidget {
     this.onEdited,
     this.header,
     this.onSaveImage,
+    this.grid,
+    this.paletteSide,
   });
 
   /// The page to edit; a new empty one when null.
@@ -77,6 +79,12 @@ class CanvasView extends StatefulWidget {
   /// id. Null disables inserting images.
   final String Function(Uint8List bytes)? onSaveImage;
 
+  /// Page background ('none', 'dots', 'squares', 'lines') and palette
+  /// side ('right', 'left'), shared with the saved preferences. A view
+  /// setting kept only while open when null.
+  final ValueNotifier<String>? grid;
+  final ValueNotifier<String>? paletteSide;
+
   @override
   State<CanvasView> createState() => _CanvasViewState();
 }
@@ -89,7 +97,8 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   ToolSettings _settings = const ToolSettings();
 
   /// Palette dock side, and its offset while being dragged.
-  bool _paletteLeft = false;
+  late final _paletteSide = widget.paletteSide ?? ValueNotifier('right');
+  bool get _paletteLeft => _paletteSide.value == 'left';
   Offset _paletteDrag = Offset.zero;
   bool _pickerOpen = false;
 
@@ -207,7 +216,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
         ? inset + _paletteDrag.dx
         : _viewport.width - inset + _paletteDrag.dx;
     setState(() {
-      _paletteLeft = x < _viewport.width / 2;
+      _paletteSide.value = x < _viewport.width / 2 ? 'left' : 'right';
       _paletteDrag = Offset.zero;
     });
   }
@@ -290,8 +299,8 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   int? _snapEdge;
   double _snapGap = 0;
 
-  /// Dot grid behind the page, a view setting (not saved).
-  bool _grid = false;
+  /// Background behind the page; never in PDF or thumbnails.
+  late final _grid = widget.grid ?? ValueNotifier('none');
 
   void _toggleRuler() {
     _rulerPointers.clear();
@@ -1179,11 +1188,12 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (_grid)
+                        if (_grid.value != 'none')
                           RepaintBoundary(
                             child: CustomPaint(
                               painter: _GridPainter(
                                 _camera,
+                                _grid.value,
                                 AppChrome.of(context).text
                                     .withValues(alpha: 0.18),
                               ),
@@ -1260,8 +1270,8 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                     onSettings: _onSettings,
                     rulerShown: _ruler.value != null,
                     onToggleRuler: _toggleRuler,
-                    gridShown: _grid,
-                    onToggleGrid: () => setState(() => _grid = !_grid),
+                    grid: _grid.value,
+                    onGrid: (g) => setState(() => _grid.value = g),
                     insertItems: [
                       (
                         'Sticky note',
@@ -1347,8 +1357,8 @@ class _TopBar extends StatelessWidget {
     required this.onSettings,
     required this.rulerShown,
     required this.onToggleRuler,
-    required this.gridShown,
-    required this.onToggleGrid,
+    required this.grid,
+    required this.onGrid,
     required this.insertItems,
   });
 
@@ -1357,8 +1367,8 @@ class _TopBar extends StatelessWidget {
   final ValueChanged<ToolSettings> onSettings;
   final bool rulerShown;
   final VoidCallback onToggleRuler;
-  final bool gridShown;
-  final VoidCallback onToggleGrid;
+  final String grid;
+  final ValueChanged<String> onGrid;
 
   /// Insert menu entries: label, icon, action.
   final List<(String, IconData, VoidCallback)> insertItems;
@@ -1403,11 +1413,24 @@ class _TopBar extends StatelessWidget {
           icon: const Icon(Icons.straighten),
           onPressed: onToggleRuler,
         ),
-        IconButton(
-          tooltip: gridShown ? 'Hide grid' : 'Grid',
-          isSelected: gridShown,
-          icon: const Icon(Icons.grid_4x4),
-          onPressed: onToggleGrid,
+        PopupMenuButton<String>(
+          tooltip: 'Grid',
+          icon: Icon(
+            Icons.grid_4x4,
+            color: grid == 'none'
+                ? null
+                : Theme.of(context).colorScheme.primary,
+          ),
+          initialValue: grid,
+          onSelected: onGrid,
+          itemBuilder: (context) => [
+            for (final (value, label) in gridStyles)
+              CheckedPopupMenuItem(
+                value: value,
+                checked: value == grid,
+                child: Text(label),
+              ),
+          ],
         ),
         PopupMenuButton<ToolSettings>(
           tooltip: 'Pen settings',
@@ -1496,12 +1519,21 @@ void _applyCamera(Canvas canvas, Camera cam) {
     ..scale(cam.scale);
 }
 
-/// Dots every 32 page units, spaced out in powers of two when zoomed out
-/// so there are never more than a few thousand.
+/// Grid choices for the top bar and settings: stored value, label.
+const gridStyles = [
+  ('none', 'None'),
+  ('dots', 'Dots'),
+  ('squares', 'Squares'),
+  ('lines', 'Lines'),
+];
+
+/// Dots, squares or ruled lines every 32 page units, spaced out in powers
+/// of two when zoomed out so there are never more than a few thousand.
 class _GridPainter extends CustomPainter {
-  _GridPainter(this.camera, this.color) : super(repaint: camera);
+  _GridPainter(this.camera, this.style, this.color) : super(repaint: camera);
 
   final ValueNotifier<Camera> camera;
+  final String style;
   final Color color;
 
   @override
@@ -1513,23 +1545,33 @@ class _GridPainter extends CustomPainter {
     }
     final x0 = cam.x % step;
     final y0 = cam.y % step;
-    final dots = <Offset>[
-      for (var y = y0; y < size.height; y += step)
-        for (var x = x0; x < size.width; x += step) Offset(x, y),
-    ];
-    canvas.drawPoints(
-      PointMode.points,
-      dots,
-      Paint()
-        ..color = color
-        ..strokeWidth = 2
-        ..strokeCap = StrokeCap.round,
-    );
+    final paint = Paint()
+      ..color = color
+      ..strokeCap = StrokeCap.round;
+    if (style == 'dots') {
+      canvas.drawPoints(PointMode.points, [
+        for (var y = y0; y < size.height; y += step)
+          for (var x = x0; x < size.width; x += step) Offset(x, y),
+      ], paint..strokeWidth = 2);
+      return;
+    }
+    // Lines are fainter than dots: a dot covers far less paper.
+    paint
+      ..strokeWidth = 1
+      ..color = color.withValues(alpha: color.a * 0.6);
+    for (var y = y0; y < size.height; y += step) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+    if (style == 'squares') {
+      for (var x = x0; x < size.width; x += step) {
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+      }
+    }
   }
 
   @override
   bool shouldRepaint(_GridPainter old) =>
-      old.camera != camera || old.color != color;
+      old.camera != camera || old.style != style || old.color != color;
 }
 
 class _CommittedPainter extends CustomPainter {

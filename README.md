@@ -16,4 +16,4 @@ See [docs/architecture.md](docs/architecture.md) for the folder structure and la
 
 ## Status
 
-Step 0: pen spike. The app currently opens a diagnostic canvas (`lib/ui/dev/pen_spike_view.dart`) that reports what the pen sends: pressure, tilt, buttons, eraser end and event rate.
+See [docs/HANDOFF.md](docs/HANDOFF.md) for the current step, decisions and gotchas.

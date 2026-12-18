@@ -54,29 +54,59 @@ class LibraryRepository {
 
   // Preferences.
 
-  /// Light or dark: 'system' (follow Windows), 'light' or 'dark'. Saved
-  /// to `settings.json` on every change.
-  late final ValueNotifier<String> theme = ValueNotifier(_loadTheme())
-    ..addListener(
-      () => _writeAtomic(
-        File(_path('settings.json')),
-        utf8.encode(jsonEncode({'theme': theme.value})),
-      ),
-    );
+  /// Light or dark: 'system' (follow Windows), 'light' or 'dark'. Every
+  /// preference is saved to `settings.json` on every change.
+  late final ValueNotifier<String> theme = _pref('theme', const [
+    'system',
+    'light',
+    'dark',
+  ]);
 
-  String _loadTheme() {
+  /// Page background: 'none', 'dots', 'squares' or 'lines'.
+  late final ValueNotifier<String> grid = _pref('grid', const [
+    'none',
+    'dots',
+    'squares',
+    'lines',
+  ]);
+
+  /// Side the pen palette docks to: 'right' or 'left'.
+  late final ValueNotifier<String> paletteSide = _pref('palette', const [
+    'right',
+    'left',
+  ]);
+
+  late final Map<String, Object?> _prefs = _loadPrefs();
+
+  /// A preference stored under [key]; the first of [allowed] when missing
+  /// or unknown.
+  ValueNotifier<String> _pref(String key, List<String> allowed) {
+    final stored = _prefs[key];
+    final notifier = ValueNotifier(
+      stored is String && allowed.contains(stored) ? stored : allowed.first,
+    );
+    return notifier..addListener(() {
+      _prefs[key] = notifier.value;
+      _writeAtomic(
+        File(_path('settings.json')),
+        utf8.encode(jsonEncode(_prefs)),
+      );
+    });
+  }
+
+  Map<String, Object?> _loadPrefs() {
     final file = File(_path('settings.json'));
     if (file.existsSync()) {
       try {
-        if (jsonDecode(file.readAsStringSync()) case {'theme': final String t}
-            when const {'system', 'light', 'dark'}.contains(t)) {
-          return t;
+        if (jsonDecode(file.readAsStringSync())
+            case final Map<String, Object?> m) {
+          return m;
         }
       } on FormatException {
         _quarantine(file);
       }
     }
-    return 'system';
+    return {};
   }
 
   // Index.

@@ -178,14 +178,16 @@ void main() {
     expect(find.text('Ctrl+Z'), findsOneWidget);
   });
 
-  testWidgets('grid toggles from the top bar', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: CanvasView()));
-    await tester.tap(find.byTooltip('Grid'));
-    await tester.pump();
-    expect(find.byTooltip('Hide grid'), findsOneWidget);
-    await tester.tap(find.byTooltip('Hide grid'));
-    await tester.pump();
-    expect(find.byTooltip('Grid'), findsOneWidget);
+  testWidgets('grid style is picked from the top bar', (tester) async {
+    final grid = ValueNotifier('none');
+    await tester.pumpWidget(MaterialApp(home: CanvasView(grid: grid)));
+    for (final style in ['Squares', 'Lines', 'Dots', 'None']) {
+      await tester.tap(find.byTooltip('Grid'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(style).last);
+      await tester.pumpAndSettle();
+      expect(grid.value, style.toLowerCase());
+    }
   });
 
   testWidgets('palette docks to the side it is dragged to', (tester) async {
