@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/core/app_info.dart';
 import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/ui/library/library_view.dart';
 
@@ -80,6 +81,22 @@ void main() {
     expect(find.text('Coming soon'), findsNothing);
   });
 
+  testWidgets('settings open the open-source licences', (tester) async {
+    await start(tester);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Version $appVersion'), findsOneWidget);
+    final view = find.byKey(const Key('about-licences'));
+    await tester.ensureVisible(view);
+    await tester.tap(view);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('licences-window')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('licences-window')), findsNothing);
+    expect(find.text('Back up library'), findsOneWidget); // Settings stays
+  });
+
   testWidgets('sections can be added and selected', (tester) async {
     await start(tester);
     await tester.tap(find.byTooltip('New section'));
@@ -127,6 +144,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(orphans(tester), isEmpty);
     await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(orphans(tester), isEmpty);
+    final licences = find.byKey(const Key('about-licences'));
+    await tester.ensureVisible(licences);
+    await tester.tap(licences);
     await tester.pumpAndSettle();
     expect(orphans(tester), isEmpty);
     handle.dispose();

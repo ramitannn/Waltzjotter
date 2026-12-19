@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:waltzjotter/core/app_info.dart';
 import 'package:waltzjotter/ui/canvas/canvas_view.dart' show gridStyles;
 import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/core/theme/radii.dart';
 import 'package:waltzjotter/ui/core/theme/text_size.dart';
+import 'package:waltzjotter/ui/settings/licences_dialog.dart';
 
 /// App settings: light or dark ([theme]), page [grid] and [paletteSide]
 /// (see `LibraryRepository`), the library's backup and restore, and the
@@ -116,6 +118,32 @@ Future<void> showSettings(
                 subtitle: 'Coming soon',
               ),
             ]),
+            const SizedBox(height: 20),
+            _group(c, 'About', [
+              _aboutHero(c),
+              const ListTile(
+                shape: RoundedRectangleBorder(),
+                contentPadding: EdgeInsets.symmetric(horizontal: 14),
+                title: Text('Your data'),
+                subtitle: Text(
+                  'Stays on this computer as plain files. No account, no '
+                  'tracking.',
+                ),
+              ),
+              ListTile(
+                shape: const RoundedRectangleBorder(),
+                contentPadding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+                title: const Text('Open-source licences'),
+                subtitle: const Text(
+                  'Built with Flutter and open-source packages.',
+                ),
+                trailing: TextButton(
+                  key: const Key('about-licences'),
+                  onPressed: () => showLicences(c),
+                  child: const Text('View', maxLines: 1),
+                ),
+              ),
+            ]),
           ],
         ),
       ),
@@ -161,6 +189,57 @@ Widget _group(BuildContext context, String label, List<Widget> rows) {
         ),
       ),
     ],
+  );
+}
+
+/// The About card's head: the mark, name, version, what the app is and
+/// whose it is.
+Widget _aboutHero(BuildContext context) {
+  final chrome = AppChrome.of(context);
+  final meta = TextStyle(color: chrome.faint, fontSize: TextSize.meta);
+  return Padding(
+    key: const Key('about-hero'),
+    padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Image.asset('assets/icons/app_icon.png', width: 36),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    appName,
+                    maxLines: 1,
+                    style: Theme.of(context).textTheme.headlineSmall
+                        ?.copyWith(fontSize: 20),
+                  ),
+                  Text(
+                    'Version $appVersion',
+                    key: const Key('about-version'),
+                    maxLines: 1,
+                    style: meta,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Handwritten notes on an infinite canvas.',
+          style: TextStyle(color: chrome.text),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Copyright 2026 ramitannn  ·  PolyForm Noncommercial 1.0.0',
+          style: meta,
+        ),
+      ],
+    ),
   );
 }
 
