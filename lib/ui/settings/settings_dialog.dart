@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/ui/canvas/canvas_view.dart' show gridStyles;
+import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
+import 'package:waltzjotter/ui/core/theme/radii.dart';
+import 'package:waltzjotter/ui/core/theme/text_size.dart';
 
 /// App settings: light or dark ([theme]), page [grid] and [paletteSide]
 /// (see `LibraryRepository`), the library's backup and restore, and the
@@ -16,7 +19,7 @@ Future<void> showSettings(
 }) => showDialog<void>(
   context: context,
   builder: (c) {
-    final heading = Theme.of(c).textTheme.titleSmall;
+    final chrome = AppChrome.of(c);
     // Closes settings first, so the file dialog and its message show on
     // the library.
     VoidCallback closeThen(VoidCallback action) => () {
@@ -24,85 +27,95 @@ Future<void> showSettings(
       action();
     };
     return AlertDialog(
+      // Grey sheet, white grouped cards: the macOS settings look.
+      backgroundColor: chrome.page,
       title: const Text('Settings'),
       // Scrolls on short windows (720 px on the Spin 3).
       scrollable: true,
       content: SizedBox(
-        width: 360,
+        width: 460,
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Appearance', style: heading),
-            const SizedBox(height: 8),
-            _choice(theme, const [
-              ButtonSegment(
-                value: 'system',
-                label: Text('System'),
-                icon: Icon(Icons.brightness_auto_outlined),
+            _group(c, 'Display', [
+              _row(
+                c,
+                'Appearance',
+                _choice(theme, const [
+                  ButtonSegment(
+                    value: 'system',
+                    label: Text('System'),
+                    icon: Icon(Icons.brightness_auto_outlined, size: 16),
+                  ),
+                  ButtonSegment(
+                    value: 'light',
+                    label: Text('Light'),
+                    icon: Icon(Icons.light_mode_outlined, size: 16),
+                  ),
+                  ButtonSegment(
+                    value: 'dark',
+                    label: Text('Dark'),
+                    icon: Icon(Icons.dark_mode_outlined, size: 16),
+                  ),
+                ]),
               ),
-              ButtonSegment(
-                value: 'light',
-                label: Text('Light'),
-                icon: Icon(Icons.light_mode_outlined),
+              _row(
+                c,
+                'Page grid',
+                _choice(grid, [
+                  for (final (value, label) in gridStyles)
+                    ButtonSegment(value: value, label: Text(label)),
+                ]),
               ),
-              ButtonSegment(
-                value: 'dark',
-                label: Text('Dark'),
-                icon: Icon(Icons.dark_mode_outlined),
+              _row(
+                c,
+                'Pen palette',
+                _choice(paletteSide, const [
+                  ButtonSegment(
+                    value: 'left',
+                    label: Text('Left'),
+                    icon: Icon(Icons.align_horizontal_left, size: 16),
+                  ),
+                  ButtonSegment(
+                    value: 'right',
+                    label: Text('Right'),
+                    icon: Icon(Icons.align_horizontal_right, size: 16),
+                  ),
+                ]),
               ),
             ]),
             const SizedBox(height: 20),
-            Text('Page grid', style: heading),
-            const SizedBox(height: 8),
-            _choice(grid, [
-              for (final (value, label) in gridStyles)
-                ButtonSegment(value: value, label: Text(label)),
-            ]),
-            const SizedBox(height: 20),
-            Text('Pen palette', style: heading),
-            const SizedBox(height: 8),
-            _choice(paletteSide, const [
-              ButtonSegment(
-                value: 'left',
-                label: Text('Left'),
-                icon: Icon(Icons.align_horizontal_left),
+            _group(c, 'Library', [
+              _action(
+                c,
+                Icons.archive_outlined,
+                'Back up library',
+                closeThen(onBackUp),
               ),
-              ButtonSegment(
-                value: 'right',
-                label: Text('Right'),
-                icon: Icon(Icons.align_horizontal_right),
+              _action(
+                c,
+                Icons.unarchive_outlined,
+                'Restore from backup',
+                closeThen(onRestore),
+              ),
+              _action(
+                c,
+                Icons.folder_outlined,
+                'Library folder',
+                closeThen(onChangeFolder),
+                subtitle: libraryFolder,
+              ),
+              // Placeholder: sync is planned, not built (see
+              // docs/HANDOFF.md).
+              _action(
+                c,
+                Icons.cloud_sync_outlined,
+                'Sync',
+                null,
+                subtitle: 'Coming soon',
               ),
             ]),
-            const SizedBox(height: 20),
-            Text('Library', style: heading),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.archive_outlined),
-              title: const Text('Back up library'),
-              onTap: closeThen(onBackUp),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.unarchive_outlined),
-              title: const Text('Restore from backup'),
-              onTap: closeThen(onRestore),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.folder_outlined),
-              title: const Text('Library folder'),
-              subtitle: Text(libraryFolder),
-              onTap: closeThen(onChangeFolder),
-            ),
-            // Placeholder: sync is planned, not built (see docs/HANDOFF.md).
-            const ListTile(
-              contentPadding: EdgeInsets.zero,
-              enabled: false,
-              leading: Icon(Icons.cloud_sync_outlined),
-              title: Text('Sync'),
-              subtitle: Text('Coming soon'),
-            ),
           ],
         ),
       ),
@@ -116,7 +129,94 @@ Future<void> showSettings(
   },
 );
 
-/// One preference as a row of segments.
+/// A group label above an inset card of [rows], divided by hairlines.
+Widget _group(BuildContext context, String label, List<Widget> rows) {
+  final chrome = AppChrome.of(context);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 6),
+        child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+      ),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: chrome.surface,
+          borderRadius: BorderRadius.circular(Radii.large),
+          border: Border.all(color: chrome.border),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(Radii.large),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (var i = 0; i < rows.length; i++) ...[
+                if (i > 0)
+                  Divider(indent: 14, endIndent: 14, color: chrome.border),
+                rows[i],
+              ],
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+/// A setting: its name on the left, its control on the right.
+Widget _row(BuildContext context, String title, Widget control) => Padding(
+  padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+  child: Row(
+    children: [
+      Expanded(
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: TextSize.ui,
+            color: AppChrome.of(context).text,
+          ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      // Shrinks rather than overflows in a narrow window.
+      Flexible(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: control,
+        ),
+      ),
+    ],
+  ),
+);
+
+/// A row that does something when tapped; disabled when [onTap] is null.
+Widget _action(
+  BuildContext context,
+  IconData icon,
+  String title,
+  VoidCallback? onTap, {
+  String? subtitle,
+}) {
+  final chrome = AppChrome.of(context);
+  return ListTile(
+    enabled: onTap != null,
+    onTap: onTap,
+    shape: const RoundedRectangleBorder(),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+    leading: Icon(icon, size: 18),
+    title: Text(title),
+    subtitle: subtitle == null
+        ? null
+        : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+    trailing: onTap == null
+        ? null
+        : Icon(Icons.chevron_right, size: 18, color: chrome.faint),
+  );
+}
+
+/// One preference as a compact row of segments.
 Widget _choice(
   ValueNotifier<String> pref,
   List<ButtonSegment<String>> segments,
@@ -126,6 +226,7 @@ Widget _choice(
     segments: segments,
     selected: {value},
     showSelectedIcon: false,
+    style: const ButtonStyle(visualDensity: VisualDensity.compact),
     onSelectionChanged: (s) => pref.value = s.single,
   ),
 );

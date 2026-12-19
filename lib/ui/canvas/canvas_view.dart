@@ -44,6 +44,7 @@ import 'package:waltzjotter/ui/canvas/tools/ink_tool.dart';
 import 'package:waltzjotter/ui/canvas/zoom_indicator.dart';
 import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
+import 'package:waltzjotter/ui/core/widgets/floating_surface.dart';
 import 'package:waltzjotter/ui/dev/frame_stats.dart';
 import 'package:waltzjotter/ui/dev/synthetic_ink.dart';
 import 'package:waltzjotter/ui/palette/color_picker_panel.dart';
@@ -1198,6 +1199,10 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
         focusNode: _canvasFocus,
         autofocus: true,
         child: Scaffold(
+          // The paper thumbnails and PDFs are drawn on, not the chrome.
+          backgroundColor: Theme.of(context).brightness == Brightness.dark
+              ? AppColors.darkCanvas
+              : AppColors.canvas,
           body: DropTarget(
             enable: widget.onSaveImage != null,
             onDragDone: (d) => unawaited(_onDrop(d)),
@@ -1356,13 +1361,8 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                         onShowAll: _showAll,
                       ),
                       const SizedBox(width: 8),
-                      Material(
-                        color: AppChrome.of(context).surface,
-                        shape: CircleBorder(
-                          side: BorderSide(color: AppChrome.of(context).border),
-                        ),
-                        elevation: 2,
-                        shadowColor: const Color(0x33000000),
+                      FloatingSurface(
+                        shape: const CircleBorder(),
                         child: IconButton(
                           tooltip: 'Keyboard shortcuts',
                           icon: const Icon(Icons.question_mark, size: 16),
@@ -1417,10 +1417,7 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Same pill as the page header, so the tools read as one group.
-    return Material(
-      color: AppChrome.of(context).surface,
-      elevation: 2,
-      borderRadius: BorderRadius.circular(24),
+    return FloatingSurface(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: _tools(context),
@@ -1605,7 +1602,7 @@ class _GridPainter extends CustomPainter {
     final tw = (sheets == 'landscape' ? a4Long : a4Short) * cam.scale;
     final th = (sheets == 'landscape' ? a4Short : a4Long) * cam.scale;
     final paint = Paint()
-      ..color = color.withValues(alpha: math.min(1, color.a * 3))
+      ..color = color.withValues(alpha: math.min(1, color.a * 1.6))
       ..strokeWidth = 1.5;
     for (var x = cam.x % tw; x < size.width; x += tw) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);

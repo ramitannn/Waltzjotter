@@ -5,13 +5,21 @@ import 'package:waltzjotter/data/repositories/library_repository.dart';
 import 'package:waltzjotter/data/services/window_caption.dart';
 import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
+import 'package:waltzjotter/ui/core/widgets/title_bar.dart';
 import 'package:waltzjotter/ui/library/library_view.dart';
 
 /// Root widget: the library, which opens pages.
 class WaltzjotterApp extends StatelessWidget {
-  const WaltzjotterApp({required this.repository, super.key});
+  const WaltzjotterApp({
+    required this.repository,
+    this.customTitleBar = false,
+    super.key,
+  });
 
   final LibraryRepository repository;
+
+  /// Draws [TitleBar] above every screen; the native bar is hidden.
+  final bool customTitleBar;
 
   @override
   Widget build(BuildContext context) {
@@ -28,11 +36,18 @@ class WaltzjotterApp extends StatelessWidget {
         builder: (context, child) {
           unawaited(
             WindowCaption.set(
-              AppChrome.of(context).surface.toARGB32(),
+              AppChrome.of(context).rail.toARGB32(),
               dark: Theme.of(context).brightness == Brightness.dark,
             ),
           );
-          return child!;
+          if (!customTitleBar) return child!;
+          return Column(
+            children: [
+              const TitleBar(),
+              // Nothing below, such as a page transition, paints over it.
+              Expanded(child: ClipRect(child: child)),
+            ],
+          );
         },
         home: LibraryView(repository: repository),
       ),

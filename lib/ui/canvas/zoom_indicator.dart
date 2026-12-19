@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/domain/geometry/camera.dart';
 import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
+import 'package:waltzjotter/ui/core/widgets/floating_surface.dart';
 
 /// Bottom-left zoom readout. Tap for zoom in, out, 100% and show all.
 class ZoomIndicator extends StatelessWidget {
@@ -25,11 +26,7 @@ class ZoomIndicator extends StatelessWidget {
     final chrome = AppChrome.of(context);
     return ValueListenableBuilder<Camera>(
       valueListenable: camera,
-      builder: (context, cam, _) => Material(
-        color: chrome.surface,
-        shape: StadiumBorder(side: BorderSide(color: chrome.border)),
-        elevation: 2,
-        shadowColor: const Color(0x33000000),
+      builder: (context, cam, _) => FloatingSurface(
         child: PopupMenuButton<VoidCallback>(
           tooltip: 'Zoom',
           onSelected: (action) => action(),

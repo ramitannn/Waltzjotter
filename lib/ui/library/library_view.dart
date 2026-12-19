@@ -8,6 +8,8 @@ import 'package:waltzjotter/domain/models/library.dart';
 import 'package:waltzjotter/domain/models/library_search.dart';
 import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
 import 'package:waltzjotter/ui/core/theme/app_theme.dart';
+import 'package:waltzjotter/ui/core/theme/radii.dart';
+import 'package:waltzjotter/ui/core/theme/text_size.dart';
 import 'package:waltzjotter/ui/library/dialogs.dart';
 import 'package:waltzjotter/ui/library/page_screen.dart';
 import 'package:waltzjotter/ui/settings/settings_dialog.dart';
@@ -237,7 +239,7 @@ class _LibraryViewState extends State<LibraryView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(width: 260, child: _sidebar(context)),
-              const VerticalDivider(width: 1),
+              VerticalDivider(width: 1, color: AppChrome.of(context).border),
               Expanded(
                 child: _query.isNotEmpty
                     ? _results(context)
@@ -318,52 +320,100 @@ class _LibraryViewState extends State<LibraryView> {
   }
 
   Widget _sidebar(BuildContext context) {
-    final chrome = AppChrome.of(context);
+    final c = AppChrome.of(context);
+    final pages = _notebook.sections.fold(0, (n, s) => n + s.pages.length);
+    final title = _notebook.title.trim();
     return Material(
-      color: chrome.surface,
+      color: c.rail,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-            child: PopupMenuButton<VoidCallback>(
-              tooltip: 'Switch notebook',
-              onSelected: (action) => action(),
-              itemBuilder: (_) => [
-                for (final n in _repo.notebooks)
-                  CheckedPopupMenuItem(
-                    value: () => _selectNotebook(n),
-                    checked: n == _notebook,
-                    child: Text(n.title),
+            padding: const EdgeInsets.fromLTRB(10, 16, 10, 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(Radii.medium),
+              child: PopupMenuButton<VoidCallback>(
+                tooltip: 'Switch notebook',
+                onSelected: (action) => action(),
+                itemBuilder: (_) => [
+                  for (final n in _repo.notebooks)
+                    CheckedPopupMenuItem(
+                      value: () => _selectNotebook(n),
+                      checked: n == _notebook,
+                      child: Text(n.title),
+                    ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: _newNotebook,
+                    child: const Text('New notebook'),
                   ),
-                const PopupMenuDivider(),
-                PopupMenuItem(
-                  value: _newNotebook,
-                  child: const Text('New notebook'),
+                  PopupMenuItem(
+                    value: _renameNotebook,
+                    child: const Text('Rename notebook'),
+                  ),
+                  PopupMenuItem(
+                    value: _deleteNotebook,
+                    enabled: _repo.notebooks.length > 1,
+                    child: const Text('Delete notebook'),
+                  ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Row(
+                    children: [
+                      // The notebook's initial on a small tile, as a
+                      // macOS account badge.
+                      Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          borderRadius: BorderRadius.circular(Radii.small),
+                          border: Border.all(color: c.border),
+                        ),
+                        child: Text(
+                          title.isEmpty ? '?' : title[0].toUpperCase(),
+                          style: TextStyle(
+                            color: c.accent,
+                            fontSize: TextSize.large,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _notebook.title,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: c.text,
+                                fontSize: TextSize.ui,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              '$pages page${pages == 1 ? '' : 's'}',
+                              style: TextStyle(
+                                color: c.faint,
+                                fontSize: TextSize.meta,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.unfold_more, size: 16, color: c.faint),
+                    ],
+                  ),
                 ),
-                PopupMenuItem(
-                  value: _renameNotebook,
-                  child: const Text('Rename notebook'),
-                ),
-                PopupMenuItem(
-                  value: _deleteNotebook,
-                  enabled: _repo.notebooks.length > 1,
-                  child: const Text('Delete notebook'),
-                ),
-              ],
-              child: ListTile(
-                leading: const Icon(Icons.menu_book_outlined),
-                title: Text(
-                  _notebook.title,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                trailing: const Icon(Icons.unfold_more),
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
             child: CallbackShortcuts(
               bindings: {
                 const SingleActivator(LogicalKeyboardKey.escape): _clearSearch,
@@ -372,21 +422,29 @@ class _LibraryViewState extends State<LibraryView> {
                 controller: _search,
                 focusNode: _searchFocus,
                 onChanged: _onSearchChanged,
+                style: const TextStyle(fontSize: TextSize.ui),
                 decoration: InputDecoration(
                   hintText: 'Search',
-                  prefixIcon: const Icon(Icons.search),
-                  isDense: true,
-                  filled: true,
-                  fillColor: chrome.text.withValues(alpha: 0.06),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                  prefixIcon: Icon(Icons.search, size: 18, color: c.muted),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 32,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  suffixIconConstraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  fillColor: c.selected,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(Radii.medium),
                     borderSide: BorderSide.none,
                   ),
                   suffixIcon: _search.text.isEmpty
-                      ? _KeyHint('Ctrl+F', color: chrome.text)
+                      ? _KeyHint('Ctrl+F', color: c.faint)
                       : IconButton(
                           tooltip: 'Clear search',
-                          icon: const Icon(Icons.close),
+                          icon: const Icon(Icons.close, size: 16),
                           onPressed: _clearSearch,
                         ),
                 ),
@@ -394,13 +452,14 @@ class _LibraryViewState extends State<LibraryView> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 8, 0),
+            padding: const EdgeInsets.fromLTRB(20, 4, 6, 0),
             child: Row(
               children: [
                 Text('Sections', style: Theme.of(context).textTheme.labelLarge),
                 const Spacer(),
                 IconButton(
                   visualDensity: VisualDensity.compact,
+                  iconSize: 18,
                   tooltip: 'New section',
                   icon: const Icon(Icons.add),
                   onPressed: _newSection,
@@ -410,41 +469,50 @@ class _LibraryViewState extends State<LibraryView> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
                 for (final s in _notebook.sections)
-                  ListTile(
-                    selected: s == _section,
-                    // Soft pill behind the open section.
-                    selectedTileColor: AppColors.accent.withValues(alpha: 0.12),
-                    visualDensity: VisualDensity.compact,
-                    shape: const StadiumBorder(),
-                    title: Text(s.title, overflow: TextOverflow.ellipsis),
-                    onTap: () => setState(() => _section = s),
-                    trailing: _menu([
-                      ('Rename', () => _renameSection(s)),
-                      ('Delete', () => _deleteSection(s)),
-                    ]),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: ListTile(
+                      selected: s == _section,
+                      minTileHeight: 34,
+                      contentPadding: const EdgeInsets.only(left: 10),
+                      leading: Icon(
+                        Icons.folder_outlined,
+                        size: 18,
+                        color: c.accent,
+                      ),
+                      title: Text(s.title, overflow: TextOverflow.ellipsis),
+                      onTap: () => setState(() => _section = s),
+                      trailing: _menu([
+                        ('Rename', () => _renameSection(s)),
+                        ('Delete', () => _deleteSection(s)),
+                      ]),
+                    ),
                   ),
               ],
             ),
           ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.settings_outlined),
-            title: const Text('Settings'),
-            onTap: () => showSettings(
-              context,
-              theme: _repo.theme,
-              grid: _repo.grid,
-              paletteSide: _repo.paletteSide,
-              onBackUp: _backUp,
-              onRestore: _restore,
-              libraryFolder: _repo.root.path,
-              onChangeFolder: _changeFolder,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+            child: ListTile(
+              minTileHeight: 34,
+              contentPadding: const EdgeInsets.only(left: 10),
+              leading: const Icon(Icons.settings_outlined, size: 18),
+              title: const Text('Settings'),
+              onTap: () => showSettings(
+                context,
+                theme: _repo.theme,
+                grid: _repo.grid,
+                paletteSide: _repo.paletteSide,
+                onBackUp: _backUp,
+                onRestore: _restore,
+                libraryFolder: _repo.root.path,
+                onChangeFolder: _changeFolder,
+              ),
             ),
           ),
-          const SizedBox(height: 8),
         ],
       ),
     );
@@ -452,23 +520,37 @@ class _LibraryViewState extends State<LibraryView> {
 
   Widget _pages(BuildContext context, Section section) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final c = AppChrome.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(32, 24, 32, 16),
+          padding: const EdgeInsets.fromLTRB(32, 28, 32, 20),
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  section.title,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.headlineSmall,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        section.title,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${section.pages.length}',
+                      style: TextStyle(fontSize: TextSize.lead, color: c.faint),
+                    ),
+                  ],
                 ),
               ),
-              FilledButton.tonalIcon(
+              FilledButton.icon(
                 onPressed: () => _newPage(section),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add, size: 18),
                 label: const Text('New page'),
               ),
             ],
@@ -487,9 +569,9 @@ class _LibraryViewState extends State<LibraryView> {
               : GridView.extent(
                   padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
                   maxCrossAxisExtent: 220,
-                  childAspectRatio: 0.8,
-                  mainAxisSpacing: 16,
-                  crossAxisSpacing: 16,
+                  childAspectRatio: 0.82,
+                  mainAxisSpacing: 20,
+                  crossAxisSpacing: 20,
                   children: [
                     for (final p in section.pages)
                       _card(section, p, dark: dark),
@@ -508,21 +590,21 @@ class _LibraryViewState extends State<LibraryView> {
     Widget? action,
   }) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
+    final c = AppChrome.of(context);
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
+        constraints: const BoxConstraints(maxWidth: 340),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: muted),
+            Icon(icon, size: 40, color: c.faint),
             const SizedBox(height: 12),
             Text(title, style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
               hint,
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+              style: TextStyle(fontSize: TextSize.ui, color: c.muted),
             ),
             if (action != null) ...[const SizedBox(height: 16), action],
           ],
@@ -552,6 +634,8 @@ class _LibraryViewState extends State<LibraryView> {
   static Widget _menu(List<(String, VoidCallback)> items) =>
       PopupMenuButton<VoidCallback>(
         tooltip: 'More',
+        icon: const Icon(Icons.more_horiz, size: 18),
+        style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
         onSelected: (action) => action(),
         itemBuilder: (_) => [
           for (final (label, action) in items)
@@ -593,77 +677,104 @@ class _PageCardState extends State<_PageCard> {
 
   @override
   Widget build(BuildContext context) {
-    final chrome = AppChrome.of(context);
+    final c = AppChrome.of(context);
     final d = widget.page.modified;
     final thumb = widget.thumbnail;
+    final radius = BorderRadius.circular(Radii.large);
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        color: chrome.surface,
-        elevation: _hover ? 3 : 1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: chrome.border),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: radius,
+          border: Border.all(
+            color: _hover ? c.faint.withValues(alpha: 0.5) : c.border,
+          ),
+          boxShadow: _hover
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
         ),
-        child: InkWell(
-          onTap: widget.onOpen,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: ColoredBox(
-                  // The paper the preview was drawn on.
-                  color: widget.darkPaper
-                      ? AppColors.darkCanvas
-                      : AppColors.canvas,
-                  child: thumb.existsSync()
-                      ? Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Image.file(thumb, fit: BoxFit.contain),
-                        )
-                      : Icon(
-                          Icons.gesture,
-                          size: 40,
-                          color: chrome.text.withValues(alpha: 0.2),
-                        ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 0, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.page.title,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          Text(
-                            '${d.day} ${_months[d.month - 1]} ${d.year}',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: chrome.text.withValues(alpha: 0.5),
-                                ),
-                          ),
-                        ],
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onOpen,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(Radii.medium),
+                      child: ColoredBox(
+                        // The paper the preview was drawn on.
+                        color: widget.darkPaper
+                            ? AppColors.darkCanvas
+                            : AppColors.canvas,
+                        child: thumb.existsSync()
+                            ? Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Image.file(thumb, fit: BoxFit.contain),
+                              )
+                            : Icon(
+                                Icons.gesture,
+                                size: 36,
+                                color: c.faint.withValues(alpha: 0.4),
+                              ),
                       ),
                     ),
-                    // Faint until hovered, never hidden: a finger cannot
-                    // hover.
-                    AnimatedOpacity(
-                      opacity: _hover ? 1 : 0.35,
-                      duration: const Duration(milliseconds: 120),
-                      child: widget.menu,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 2, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.page.title,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: c.text,
+                                fontSize: TextSize.ui,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${d.day} ${_months[d.month - 1]} ${d.year}',
+                              style: TextStyle(
+                                color: c.faint,
+                                fontSize: TextSize.meta,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      // Faint until hovered, never hidden: a finger cannot
+                      // hover.
+                      AnimatedOpacity(
+                        opacity: _hover ? 1 : 0.45,
+                        duration: const Duration(milliseconds: 120),
+                        child: widget.menu,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -671,7 +782,7 @@ class _PageCardState extends State<_PageCard> {
   }
 }
 
-/// A keyboard shortcut shown as a small muted key cap.
+/// A keyboard shortcut shown as plain faint text, as macOS menus do.
 class _KeyHint extends StatelessWidget {
   const _KeyHint(this.keys, {required this.color});
 
@@ -681,24 +792,12 @@ class _KeyHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.only(right: 10),
       child: Center(
         widthFactor: 1,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border.all(color: color.withValues(alpha: 0.2)),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            child: Text(
-              keys,
-              style: TextStyle(
-                fontSize: 11,
-                color: color.withValues(alpha: 0.5),
-              ),
-            ),
-          ),
+        child: Text(
+          keys,
+          style: TextStyle(fontSize: TextSize.tiny, color: color),
         ),
       ),
     );

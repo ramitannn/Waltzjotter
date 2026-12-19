@@ -6,7 +6,7 @@ Read this first in every new session, then [CLAUDE.md](../CLAUDE.md) (commands, 
 
 - **Current step:** plan steps 0-8 done; sync is out of scope for v1. Now: the user's pick from Known gaps, and performance if the Spin 3 check shows lag.
 - **Last session:** 2026-12-19.
-- **State:** `flutter analyze` clean, 183 tests pass, release build OK.
+- **State:** `flutter analyze` clean, 184 tests pass, release build OK.
 - **Not yet checked on the Spin 3:** "Predict pen tip" toggle, the stroke path cache, the third critique and the grid styles (see Open work).
 - **Git:** `main`, remote `origin` = https://github.com/ramitannn/waltzjotter.git (GitHub redirects from the old mixed-case URL). All pushed as of `ee603cc`.
 - **What runs:** library home (notebooks, sections, page grid with light and dark thumbnails, search with Ctrl+F, Settings dialog for theme, grid style, palette side, backup, restore and a disabled sync row). A page opens in `PageScreen`: infinite canvas, autosave with a Saved label, rename, PDF export. Canvas: pen, marker, highlighter, pencil, crayon, stroke and partial eraser, select tool (move, resize, rotate any object), sticky notes, text, shapes, pictures (insert, paste, drop), ruler, grid (dots, squares or lines), shape snapping, handwriting to text, undo/redo, letter-key tools with a "?" shortcuts sheet, S/M/L size presets, dark paper.
@@ -45,11 +45,12 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Shape snapping: hold still 0.5 s; result is clean ink, not a shape object (user's choice) | Keeps brush look and partial eraser. Risk: a large letter held still can snap. |
 | Dark mode: chrome plus dark paper; stored colours unchanged, near-black ink shown near-white; marker has no halo on dark paper | PDF stays light. Sticky notes keep their pastel paper. The marker halo read as a glow on dark. |
 | Theme lives in `settings.json`, not `library.json` | Backups never carry preferences. |
-| Title bar: native bar tinted through DWM (`DWMWA_CAPTION_COLOR`), not a custom Flutter title bar (user's choice) | No package; keeps native buttons, drag and Snap Layouts. Re-applied after `WM_DWMCOLORIZATIONCOLORCHANGED`, because the template resets the bar to the Windows theme. Windows 10 ignores the colour |
+| Title bar: app-drawn `TitleBar` via `window_manager` 0.7.2 (user's choice, 2026-12-19; replaces the DWM-tinted native bar) | Rail colour, centred title, native-style buttons, snap layouts on maximise. Same pinned package Marksource uses. Costs: `cnativeapi` C++ builds during `flutter build` (release build about 3 min the first time). `WindowCaption` (DWM tint) stays as the fallback if the window library fails. |
 | Page card's menu is faint until hovered, never hidden | A finger cannot hover on the Spin 3. |
 | Pen tuning (pressure curve, barrel button, prediction) saved in `settings.json` as `_pref` strings | One choice per pen, like the grid. Tool, colours and sizes still reset on start. |
 | Library folder: copy (never move) into the chosen folder, then close the app; an existing library there opens as it is (user's choice, 2026-12-19) | A failed copy costs nothing; the index copies last so a cut-short copy is redone. Restart, not a live swap, because the open repository holds the old root. A missing folder falls back to `%APPDATA%` silently (Settings shows the path). Two devices open at once on OneDrive will conflict. |
 | Grid style and palette side are app preferences in `settings.json`, not per page | One choice for every page, as the user picks paper once. Per-page grid would need a `PageCodec` version bump. |
+| UI overhaul after Marksource's macOS look (user's request, 2026-12-19) | Tokens and theme ported from Marksource Paper (light) and Ink (dark, with macOS blue `#0A84FF`): rail sidebar a step darker, grey page with white hairline cards, grey selection wash instead of accent pills, big bold title plus count, Settings as grouped inset cards, Segoe UI Variable, no ripple, pages fade in (180 ms) instead of the Windows zoom, which painted over the title bar. Canvas paper unchanged. Checked through widget-test screenshots with real fonts (harness not kept in the repo), not yet in the real app. |
 | Design critiques taken in part (three rounds, 2026-12-15) | Rejected: page boundary (infinite canvas), bundled Inter font (Segoe UI is native), shapes in the palette (stay in Insert), tldraw-style bottom toolbar (the palm covers it), dark paper `#1C1C1E` (equals black ink, would mismatch old dark thumbnails), accent `#5B9CF5` (too faint on white), an 8 px spacing sweep. Tried and reverted: white nib tips in dark mode (merged into the light body; would need a dark body too). |
 
 ## Pending approval (do not add without asking)
@@ -57,12 +58,14 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Package | Purpose |
 |---|---|
 | Riverpod | State management (fallback: plain `ChangeNotifier`) |
-| window_manager | Window size memory (title bar no longer needs it) |
 
 ## Open work
 
 - [ ] User check in the app of the third critique: tool pill, active tool tint, S/M/L presets, "?" sheet, marker on dark paper, Clear dialog text.
 - [ ] User check: grid menu (dots, squares, lines) in light and dark, Settings dialog rows, palette side remembered after restart.
+- [ ] Rewrite the wordmark source: the sketch's middle letters overlap (reads "Walozjotter"); a clean pen-only "Waltzjotter" would re-render into the same collage. The render harness was not kept.
+- [ ] User check: title bar (drag, double-click, snap layouts on maximise, buttons in light and dark).
+- [ ] User check: the Marksource-style look in the real app, light and dark (library, Settings, canvas bars, menus, dialogs).
 - [ ] User check: PDF of a large board (sheet count, size on paper, file size).
 - [ ] User check: pen tuning kept after restart; ink on a sticky note moves, turns and deletes with it, and a tap still edits the note; Library folder to a test folder, then back to `%APPDATA%\Waltzjotter`.
 - [ ] Spin 3 check of the prediction toggle and the path cache (pan a heavy page by hand).
@@ -107,5 +110,5 @@ Not covered in CLAUDE.md:
 - **2026-12-12:** Fixed the release-only accessibility crash (merged OverlayPortal semantics). Committed step 4.
 - **2026-12-14:** Steps 4b-8: ruler, plain-file library with autosave and PDF, canvas objects, backup and thumbnails, search, handwriting to text, shape snapping, dark mode, focus fix, sync placeholder, Settings dialog.
 - **2026-12-15:** Library polish and dark previews. Predict pen tip toggle. Stroke path cache (frames over budget 27 -> 19, total p99 33.8 -> 21.8 ms on 5,000 synthetic strokes). Three design critiques: library polish, title bar tint, confirmed Clear, zoom menu, Saved label, letter-key tools, dot grid (user checked); then tool pill, active tool tint, S/M/L presets, "?" shortcuts sheet, dark chrome colours, no marker halo on dark, white text on red buttons (`43b70d0`, not yet checked by the user). Compacted this handoff twice. 177 tests pass, release build OK.
-- **2026-12-19:** HANDOFF moved to docs/. Pen tuning saved across restarts. Pressing a sticky note also selects the ink on it (`InkBuffer.withInkOn`). Library folder setting (copy, keep old, restart). PDF export tiles A4 sheets on a fixed grid shown as a guide. Autosave measured (debug): 6,000 strokes = 37 ms, 7.8 MB per save. 183 tests pass, release build OK; none of it checked on the Spin 3.
+- **2026-12-19:** HANDOFF moved to docs/. Pen tuning saved across restarts. Pressing a sticky note also selects the ink on it (`InkBuffer.withInkOn`). Library folder setting (copy, keep old, restart). PDF export tiles A4 sheets on a fixed grid shown as a guide. UI overhaul after Marksource. Custom title bar (window_manager). Brand from the user's handwriting: app icon, title bar mark, README GIF. Autosave measured (debug): 6,000 strokes = 37 ms, 7.8 MB per save. 184 tests pass, release build OK; none of it checked on the Spin 3.
 - **2026-12-16:** Grid styles (none, dots, squares, lines) from a top-bar menu; grid style and palette side saved in `settings.json` and editable in Settings (dialog now scrolls). Preferences share one `_pref` helper in `LibraryRepository`. 179 tests pass, release build OK.

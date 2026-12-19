@@ -13,6 +13,12 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
   pasteboard: ^0.6.2
+  # Custom title bar (approved 2026-12-19). Pinned to the versions
+  # Marksource already runs on this machine; nativeapi is its native core.
+  window_manager: 0.7.2
+  nativeapi: 0.6.3
+  nativeapi_flutter: 0.6.3
+  cnativeapi: 0.6.3
 
 dev_dependencies:
   flutter_test:
@@ -21,5 +27,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icons/app_icon.png
   shaders:
     - assets/shaders/brush_grain.frag

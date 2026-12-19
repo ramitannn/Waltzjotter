@@ -58,11 +58,15 @@ class ToolPalette extends StatelessWidget {
           color: chrome.surface,
           borderRadius: BorderRadius.circular(36),
           border: Border.all(color: chrome.border),
-          boxShadow: const [
+          boxShadow: [
             BoxShadow(
-              color: Color(0x1F000000),
-              blurRadius: 24,
-              offset: Offset(0, 8),
+              color: Colors.black.withValues(
+                alpha: Theme.of(context).brightness == Brightness.dark
+                    ? 0.35
+                    : 0.08,
+              ),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
             ),
           ],
         ),

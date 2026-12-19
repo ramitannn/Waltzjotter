@@ -11,6 +11,7 @@ import 'package:waltzjotter/ui/canvas/canvas_view.dart';
 import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
 import 'package:waltzjotter/ui/canvas/painting/page_render.dart';
 import 'package:waltzjotter/ui/core/theme/app_chrome.dart';
+import 'package:waltzjotter/ui/core/widgets/floating_surface.dart';
 import 'package:waltzjotter/ui/library/dialogs.dart';
 
 /// One page open for editing. Saves a second after the last edit, and
@@ -178,10 +179,7 @@ class _PageScreenState extends State<PageScreen> {
       pressureCurve: widget.repository.pressureCurve,
       penButton: widget.repository.penButton,
       prediction: widget.repository.prediction,
-      header: Material(
-        color: chrome.surface,
-        elevation: 2,
-        borderRadius: BorderRadius.circular(24),
+      header: FloatingSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
