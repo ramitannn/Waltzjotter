@@ -19,3 +19,7 @@ See [docs/architecture.md](docs/architecture.md) for the folder structure and la
 ## Status
 
 See [docs/HANDOFF.md](docs/HANDOFF.md) for the current step, decisions and gotchas.
+
+## Licence
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md). You may use, change and share Waltzjotter, including forks, for any noncommercial purpose. Keep the `Required Notice:` line from [LICENSE.md](LICENSE.md) with every copy, so the original author stays credited. Selling it, or any other commercial use, is not allowed. Flutter and the packages it uses keep their own licences.
