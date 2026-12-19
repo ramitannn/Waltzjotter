@@ -362,20 +362,20 @@ class _LibraryViewState extends State<LibraryView> {
                   child: Row(
                     children: [
                       // The notebook's initial on a small tile, as a
-                      // macOS account badge.
+                      // Notebook badge: ink on a highlighter square, like
+                      // the app icon.
                       Container(
                         width: 28,
                         height: 28,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: c.surface,
+                          color: c.highlight,
                           borderRadius: BorderRadius.circular(Radii.small),
-                          border: Border.all(color: c.border),
                         ),
                         child: Text(
                           title.isEmpty ? '?' : title[0].toUpperCase(),
-                          style: TextStyle(
-                            color: c.accent,
+                          style: const TextStyle(
+                            color: AppChrome.onHighlight,
                             fontSize: TextSize.large,
                             fontWeight: FontWeight.w700,
                           ),
@@ -481,7 +481,7 @@ class _LibraryViewState extends State<LibraryView> {
                       leading: Icon(
                         Icons.folder_outlined,
                         size: 18,
-                        color: c.accent,
+                        color: c.highlight,
                       ),
                       title: Text(s.title, overflow: TextOverflow.ellipsis),
                       onTap: () => setState(() => _section = s),

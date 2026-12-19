@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Chrome colours that follow light or dark mode, in the manner of macOS
-/// (taken from Marksource's Paper and Ink themes): a sidebar [rail] a step
-/// darker than the [page], white floating [surface]s (bars, palette,
-/// cards, menus) with a hairline [border], text in three strengths and
-/// one [accent] for selection, focus and the main action.
+/// Chrome colours that follow light or dark mode, taken from the brand
+/// wordmark: warm grid paper, ink-black text, a highlighter [highlight]
+/// for the main action and selection, and the blue pen as [accent] for
+/// focus and links. A sidebar [rail] sits a step darker than the [page];
+/// floating [surface]s (bars, palette, cards, menus) carry a hairline
+/// [border].
 @immutable
 class AppChrome extends ThemeExtension<AppChrome> {
   const AppChrome({
@@ -16,28 +17,31 @@ class AppChrome extends ThemeExtension<AppChrome> {
     required this.muted,
     required this.faint,
     required this.accent,
+    required this.highlight,
   });
 
   static const light = AppChrome(
-    rail: Color(0xFFEBEBED),
-    page: Color(0xFFF5F5F7),
-    surface: Color(0xFFFFFFFF),
-    border: Color(0xFFE3E3E8),
-    text: Color(0xFF1D1D1F),
-    muted: Color(0xFF6E6E73),
-    faint: Color(0xFF86868B),
-    accent: Color(0xFF0071E3),
+    rail: Color(0xFFF0EEE6),
+    page: Color(0xFFF8F7F2),
+    surface: Color(0xFFFFFEFA),
+    border: Color(0xFFE5E2D7),
+    text: Color(0xFF1C1C1E),
+    muted: Color(0xFF6B6961),
+    faint: Color(0xFF8E8B81),
+    accent: Color(0xFF0A6FD6),
+    highlight: Color(0xFFF9D84A),
   );
 
   static const dark = AppChrome(
-    rail: Color(0xFF19191B),
-    page: Color(0xFF1E1E20),
-    surface: Color(0xFF2A2B2F),
-    border: Color(0xFF35373C),
-    text: Color(0xFFE8E8E6),
-    muted: Color(0xFF9A9B9F),
-    faint: Color(0xFF75767B),
-    accent: Color(0xFF0A84FF),
+    rail: Color(0xFF1A1918),
+    page: Color(0xFF201F1D),
+    surface: Color(0xFF2C2B28),
+    border: Color(0xFF3A3834),
+    text: Color(0xFFEDEBE4),
+    muted: Color(0xFFA09D94),
+    faint: Color(0xFF7A776F),
+    accent: Color(0xFF3D9BFF),
+    highlight: Color(0xFFF9D84A),
   );
 
   /// Sidebar and title bar.
@@ -60,6 +64,11 @@ class AppChrome extends ThemeExtension<AppChrome> {
   final Color faint;
   final Color accent;
 
+  /// Highlighter yellow: the main button and selected rows. Text on it is
+  /// always ink black ([onHighlight]), in both modes.
+  final Color highlight;
+  static const onHighlight = Color(0xFF1C1C1E);
+
   bool get _isDark => text.computeLuminance() > 0.5;
 
   /// Background washes: black on light, white on dark.
@@ -67,6 +76,9 @@ class AppChrome extends ThemeExtension<AppChrome> {
       _isDark ? const Color(0x0FFFFFFF) : const Color(0x0D000000);
   Color get selected =>
       _isDark ? const Color(0x1AFFFFFF) : const Color(0x14000000);
+
+  /// A highlighter stroke behind the selected row or segment.
+  Color get marked => highlight.withValues(alpha: _isDark ? 0.2 : 0.45);
 
   static AppChrome of(BuildContext context) =>
       Theme.of(context).extension<AppChrome>() ?? light;
@@ -81,6 +93,7 @@ class AppChrome extends ThemeExtension<AppChrome> {
     Color? muted,
     Color? faint,
     Color? accent,
+    Color? highlight,
   }) => AppChrome(
     rail: rail ?? this.rail,
     page: page ?? this.page,
@@ -90,6 +103,7 @@ class AppChrome extends ThemeExtension<AppChrome> {
     muted: muted ?? this.muted,
     faint: faint ?? this.faint,
     accent: accent ?? this.accent,
+    highlight: highlight ?? this.highlight,
   );
 
   @override
@@ -104,5 +118,6 @@ class AppChrome extends ThemeExtension<AppChrome> {
           muted: Color.lerp(muted, other.muted, t)!,
           faint: Color.lerp(faint, other.faint, t)!,
           accent: Color.lerp(accent, other.accent, t)!,
+          highlight: Color.lerp(highlight, other.highlight, t)!,
         );
 }

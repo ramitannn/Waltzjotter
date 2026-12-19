@@ -23,10 +23,9 @@ abstract final class AppColors {
   ];
 }
 
-/// Material themes built from [AppChrome], in the manner of macOS (ported
-/// from Marksource): system sans, hairlines instead of shadows, soft
-/// corners, no ripple, and the accent only for focus, selection and the
-/// main action.
+/// Material themes built from [AppChrome]: system sans, hairlines instead
+/// of shadows, soft corners, no ripple. The highlighter marks the main
+/// action and selection, as in the wordmark; the blue pen marks focus.
 abstract final class AppTheme {
   static ThemeData light() => _theme(AppChrome.light, Brightness.light);
 
@@ -116,7 +115,7 @@ abstract final class AppTheme {
       iconTheme: IconThemeData(color: c.muted, size: 20),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: c.accent,
-        selectionColor: c.accent.withValues(alpha: 0.3),
+        selectionColor: c.highlight.withValues(alpha: 0.5),
       ),
       // Fields: a soft wash; the accent marks only the one in use.
       inputDecorationTheme: InputDecorationTheme(
@@ -146,12 +145,12 @@ abstract final class AppTheme {
           border: Border.all(color: c.border),
         ),
       ),
-      // One solid button per screen at most: the accent is for the main
-      // step.
+      // One solid button per screen at most: a highlighter swipe with ink
+      // on it, like the app icon.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: c.accent,
-          foregroundColor: Colors.white,
+          backgroundColor: c.highlight,
+          foregroundColor: AppChrome.onHighlight,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           shape: RoundedRectangleBorder(borderRadius: radius),
@@ -184,7 +183,7 @@ abstract final class AppTheme {
         style: SegmentedButton.styleFrom(
           foregroundColor: c.text,
           selectedForegroundColor: c.text,
-          selectedBackgroundColor: c.selected,
+          selectedBackgroundColor: c.marked,
           side: hairline,
           textStyle: ui(),
           shape: RoundedRectangleBorder(borderRadius: radius),
@@ -194,7 +193,7 @@ abstract final class AppTheme {
         iconColor: c.muted,
         textColor: c.text,
         selectedColor: c.text,
-        selectedTileColor: c.selected,
+        selectedTileColor: c.marked,
         shape: RoundedRectangleBorder(borderRadius: radius),
         titleTextStyle: ui(color: c.text),
         subtitleTextStyle: ui(size: TextSize.meta, color: c.faint),
