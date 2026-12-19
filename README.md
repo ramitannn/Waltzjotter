@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  A pen-first note app for Windows: every page is an infinite canvas, kept in notebooks and sections.
+  A pen-first note app for Windows: an expanse of your infinite canvas built with responsiveness.
 </p>
 
 <p align="center">
@@ -22,11 +22,11 @@
 
 ## Why Waltzjotter
 
-Note apps on Windows make you pick one of two things. OneNote keeps notebooks in order, but its pages feel like documents you happen to draw on. Freeform-style whiteboards feel good under a pen, but a pile of boards has no structure to come back to.
+Note apps on Windows make you pick one of two things. Those note apps keeps notebooks in order, but its pages feel like documents you happen to draw on. Freeform-style whiteboards feel good under a pen, but a pile of boards has no structure to come back to.
 
-Waltzjotter puts the canvas inside the binder. Notebooks hold sections, sections hold pages, and every page is an infinite canvas for handwriting, sticky notes, shapes and pictures. It is built for a pen first: ink follows the tip closely, the palm is ignored, and touch only pans and zooms.
+Waltzjotter puts the canvas inside the binder. The notebooks pages and every page is an infinite canvas for handwriting. It is built for a pen first: ink follows the tip closely, the palm is ignored, and touch only pans and zooms.
 
-Everything stays on your computer as plain files. There is no account, no cloud and no tracking.
+Everything stays on your computer as plain files.
 
 ## Features
 
