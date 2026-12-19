@@ -5,10 +5,10 @@ Read this first in every new session, then [CLAUDE.md](../CLAUDE.md) (commands, 
 ## Where we are
 
 - **Current step:** plan steps 0-8 done; sync is out of scope for v1. Now: the user's pick from Known gaps, and performance if the Spin 3 check shows lag.
-- **Last session:** 2026-12-16.
-- **State:** `flutter analyze` clean, 179 tests pass, release build OK.
+- **Last session:** 2026-12-19.
+- **State:** `flutter analyze` clean, 183 tests pass, release build OK.
 - **Not yet checked on the Spin 3:** "Predict pen tip" toggle, the stroke path cache, the third critique and the grid styles (see Open work).
-- **Git:** `main`, remote `origin` = https://github.com/ramitannn/Waltzjotter.git. Latest commits not pushed. The user pushes.
+- **Git:** `main`, remote `origin` = https://github.com/ramitannn/waltzjotter.git (GitHub redirects from the old mixed-case URL). All pushed as of `ee603cc`.
 - **What runs:** library home (notebooks, sections, page grid with light and dark thumbnails, search with Ctrl+F, Settings dialog for theme, grid style, palette side, backup, restore and a disabled sync row). A page opens in `PageScreen`: infinite canvas, autosave with a Saved label, rename, PDF export. Canvas: pen, marker, highlighter, pencil, crayon, stroke and partial eraser, select tool (move, resize, rotate any object), sticky notes, text, shapes, pictures (insert, paste, drop), ruler, grid (dots, squares or lines), shape snapping, handwriting to text, undo/redo, letter-key tools with a "?" shortcuts sheet, S/M/L size presets, dark paper.
 
 ## Project in one paragraph
@@ -33,7 +33,7 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Page blob: raw f32 samples (time kept), other objects as JSON | Exact and one-copy decode. About 1.2 MB per dense 500-stroke page; delta-encode and quantise in a later version if pages grow. |
 | No object ids yet | Undo and selection use identity. Add ids when sync or links need stable references. |
 | Highlighter multiply applies only once committed | The live layer is transparent, so an in-progress highlighter shows a plain tint. Fix only if the user minds. |
-| PDF export hand-written: one image per page (3 px per unit, max 6000 px), cropped to content | No package and keeps every brush look. Not vector, no text layer. |
+| PDF export hand-written: A4 sheets at print size (1 unit = 1/96 inch) on a fixed grid from the page origin, shown on the canvas as a sheet guide (grid menu: portrait, landscape or off; default portrait), empty sheets skipped, 2 px per unit (about 192 dpi), one sheet rendered at a time (2026-12-19) | One giant image made big boards tiny and heavy. A fixed grid, not one centred on the content, so the guide never moves and the user sees where pages break. Reverses the earlier "no page boundary" critique call at the user's request; it is a guide only, ink is not clipped. No package, keeps every brush look. Not vector, no text layer; a drawing across a sheet edge is cut. Next if files are still heavy: JPEG (needs the `image` package) or vector pen ink. |
 | Ruler is screen-fixed; 15 degree snap within 2 degrees; pen within 24 px of an edge draws along it | Freeform and Apple Notes behaviour. |
 | Pictures stored once under `images/`, decoded into `CanvasImages`; pasted BMP re-encoded to PNG | Pages stay small. No clean-up of unused pictures yet. |
 | Text edited in a camera-following `TextField` overlay; new text and notes are drafts until editing ends | Cancelling leaves no undo step; empty text is dropped. |
@@ -47,7 +47,8 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 | Theme lives in `settings.json`, not `library.json` | Backups never carry preferences. |
 | Title bar: native bar tinted through DWM (`DWMWA_CAPTION_COLOR`), not a custom Flutter title bar (user's choice) | No package; keeps native buttons, drag and Snap Layouts. Re-applied after `WM_DWMCOLORIZATIONCOLORCHANGED`, because the template resets the bar to the Windows theme. Windows 10 ignores the colour |
 | Page card's menu is faint until hovered, never hidden | A finger cannot hover on the Spin 3. |
-| Tune settings (pressure curve, barrel button, prediction) reset on each start | Not persisted yet; nobody has asked. |
+| Pen tuning (pressure curve, barrel button, prediction) saved in `settings.json` as `_pref` strings | One choice per pen, like the grid. Tool, colours and sizes still reset on start. |
+| Library folder: copy (never move) into the chosen folder, then close the app; an existing library there opens as it is (user's choice, 2026-12-19) | A failed copy costs nothing; the index copies last so a cut-short copy is redone. Restart, not a live swap, because the open repository holds the old root. A missing folder falls back to `%APPDATA%` silently (Settings shows the path). Two devices open at once on OneDrive will conflict. |
 | Grid style and palette side are app preferences in `settings.json`, not per page | One choice for every page, as the user picks paper once. Per-page grid would need a `PageCodec` version bump. |
 | Design critiques taken in part (three rounds, 2026-12-15) | Rejected: page boundary (infinite canvas), bundled Inter font (Segoe UI is native), shapes in the palette (stay in Insert), tldraw-style bottom toolbar (the palm covers it), dark paper `#1C1C1E` (equals black ink, would mismatch old dark thumbnails), accent `#5B9CF5` (too faint on white), an 8 px spacing sweep. Tried and reverted: white nib tips in dark mode (merged into the light body; would need a dark body too). |
 
@@ -62,13 +63,15 @@ Waltzjotter is a Windows desktop app built in Flutter. It looks and feels like A
 
 - [ ] User check in the app of the third critique: tool pill, active tool tint, S/M/L presets, "?" sheet, marker on dark paper, Clear dialog text.
 - [ ] User check: grid menu (dots, squares, lines) in light and dark, Settings dialog rows, palette side remembered after restart.
+- [ ] User check: PDF of a large board (sheet count, size on paper, file size).
+- [ ] User check: pen tuning kept after restart; ink on a sticky note moves, turns and deletes with it, and a tap still edits the note; Library folder to a test folder, then back to `%APPDATA%\Waltzjotter`.
 - [ ] Spin 3 check of the prediction toggle and the path cache (pan a heavy page by hand).
 - [ ] If lag remains: the 19 slow frames are neither build nor raster time; likely `toImageSync` GPU work. One 135 ms frame is probably first paint on page open (every visible stroke builds its outline and path).
 - [ ] Memory cost of cached paths on the Spin 3 not measured. If tight, keep paths only near the view.
 
 ## Coming soon
 
-- [ ] Sync: placeholder only. Recommended when built: a library-folder setting so the library can live in OneDrive (no package, one device at a time). A cloud backend needs ids, accounts and conflict merging.
+- [ ] Sync: placeholder only. The library-folder setting is built, so OneDrive works one device at a time. A cloud backend needs ids, accounts and conflict merging.
 
 ## Known gaps
 
@@ -76,13 +79,12 @@ Built on purpose without these; pick them up when the user asks.
 
 - Shapes have no fill; text and shapes cannot be recoloured after inserting. Only sticky notes recolour.
 - Object rotation does not snap to angles.
-- Ink written on a sticky note does not move with the note.
+- Ink on a sticky note moves with it only when its whole bounding box is on the note (no stored grouping; ink in a turned note's corners stays behind). A note with ink resizes uniformly, like any mixed selection.
 - Touch cannot select or move objects.
 - No page list inside the canvas; PDF export is one page at a time.
 - Restore has no "replace my library" option.
 - Search highlights nothing; no handwriting language picker.
 - The shortcuts sheet lists the non-tool keys by hand; keep it in step with the bindings in `CanvasView`.
-- [README.md](README.md) still describes the step 0 pen spike.
 
 ## Gotchas
 
@@ -105,4 +107,5 @@ Not covered in CLAUDE.md:
 - **2026-12-12:** Fixed the release-only accessibility crash (merged OverlayPortal semantics). Committed step 4.
 - **2026-12-14:** Steps 4b-8: ruler, plain-file library with autosave and PDF, canvas objects, backup and thumbnails, search, handwriting to text, shape snapping, dark mode, focus fix, sync placeholder, Settings dialog.
 - **2026-12-15:** Library polish and dark previews. Predict pen tip toggle. Stroke path cache (frames over budget 27 -> 19, total p99 33.8 -> 21.8 ms on 5,000 synthetic strokes). Three design critiques: library polish, title bar tint, confirmed Clear, zoom menu, Saved label, letter-key tools, dot grid (user checked); then tool pill, active tool tint, S/M/L presets, "?" shortcuts sheet, dark chrome colours, no marker halo on dark, white text on red buttons (`43b70d0`, not yet checked by the user). Compacted this handoff twice. 177 tests pass, release build OK.
+- **2026-12-19:** HANDOFF moved to docs/. Pen tuning saved across restarts. Pressing a sticky note also selects the ink on it (`InkBuffer.withInkOn`). Library folder setting (copy, keep old, restart). PDF export tiles A4 sheets on a fixed grid shown as a guide. Autosave measured (debug): 6,000 strokes = 37 ms, 7.8 MB per save. 183 tests pass, release build OK; none of it checked on the Spin 3.
 - **2026-12-16:** Grid styles (none, dots, squares, lines) from a top-bar menu; grid style and palette side saved in `settings.json` and editable in Settings (dialog now scrolls). Preferences share one `_pref` helper in `LibraryRepository`. 179 tests pass, release build OK.

@@ -252,6 +252,20 @@ void main() {
       expect(ink.page.objects, isEmpty);
     });
 
+    test('a note picks up the ink above and wholly on it', () {
+      final ink = InkBuffer();
+      final under = draw(ink, 40);
+      final n = StickyNote(
+        box: const Box(x: -10, y: 0, width: 120, height: 100),
+        text: '',
+      );
+      ink.insert(n);
+      final on = draw(ink, 50);
+      draw(ink, 200);
+      expect(ink.withInkOn(n), [n, on]);
+      expect(ink.withInkOn(under), [under]);
+    });
+
     test('replaceSelection swaps in place and selects the copies', () {
       final ink = InkBuffer();
       final below = draw(ink, 0);

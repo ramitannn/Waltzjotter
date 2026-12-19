@@ -86,10 +86,58 @@ void main() {
     repo.theme.value = 'dark';
     repo.grid.value = 'lines';
     repo.paletteSide.value = 'left';
+    repo.pressureCurve.value = 'firm';
+    repo.penButton.value = 'lasso';
+    repo.prediction.value = 'off';
+    repo.sheets.value = 'off';
     final again = LibraryRepository(dir);
+    expect(again.pressureCurve.value, 'firm');
+    expect(again.penButton.value, 'lasso');
+    expect(again.prediction.value, 'off');
+    expect(again.sheets.value, 'off');
     expect(again.theme.value, 'dark');
     expect(again.grid.value, 'lines');
     expect(again.paletteSide.value, 'left');
+  });
+
+  test('moving the library copies it and keeps the original', () {
+    final home = Directory('${dir.path}/home');
+    final repo = LibraryRepository(home);
+    final page = repo.addPage(repo.notebooks.first.sections.first, 'Moved');
+    repo.savePage(page, PageContent([line()]));
+    final image = repo.saveImage(
+      Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+    );
+
+    final cloud = Directory('${dir.path}/cloud');
+    repo.moveLibraryTo(cloud);
+
+    final moved = LibraryRepository(cloud, settingsDir: home);
+    final copy = moved.notebooks.first.sections.first.pages.single;
+    expect(copy.title, 'Moved');
+    expect(moved.loadPage(copy).objects, hasLength(1));
+    expect(moved.loadImage(image), isNotNull);
+    expect(
+      LibraryRepository(home).notebooks.first.sections.first.pages,
+      hasLength(1),
+      reason: 'the original stays',
+    );
+    expect(
+      File('${home.path}/settings.json').readAsStringSync(),
+      contains('cloud'),
+    );
+    expect(File('${cloud.path}/settings.json').existsSync(), isFalse);
+  });
+
+  test('moving to a folder with a library uses it as it is', () {
+    final other = Directory('${dir.path}/other');
+    LibraryRepository(other).addNotebook('Theirs');
+    final repo = LibraryRepository(Directory('${dir.path}/home'));
+    repo.moveLibraryTo(other);
+    expect(
+      LibraryRepository(other).notebooks.map((n) => n.title).last,
+      'Theirs',
+    );
   });
 
   test('an unknown preference value falls back to the default', () {

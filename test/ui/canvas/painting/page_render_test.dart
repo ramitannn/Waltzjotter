@@ -8,7 +8,7 @@ import 'package:waltzjotter/domain/models/stroke_brush.dart';
 import 'package:waltzjotter/ui/canvas/painting/page_render.dart';
 
 void main() {
-  testWidgets('an empty page has no PDF; ink gives one cropped page', (
+  testWidgets('an empty page has no PDF; ink prints on A4 sheets', (
     tester,
   ) async {
     await tester.runAsync(() async {
@@ -20,13 +20,31 @@ void main() {
         minWidth: 2,
         maxWidth: 4,
         unit: 1,
-        samples: Float32List.fromList([0, 0, 1, 0, 200, 0, 1, 50]),
+        samples: Float32List.fromList([100, 100, 1, 0, 300, 100, 1, 50]),
       );
       final pdf = await pagePdf(PageContent([line]));
       final text = latin1.decode(pdf!);
       expect(text, startsWith('%PDF-1.4'));
-      // 200 + 4 wide plus 32 margin each side, at 0.75 pt per unit.
-      expect(text, contains('/MediaBox [0 0 201.00 51.00]'));
+      // Content inside one sheet prints on one A4 page, portrait.
+      expect(text, contains('/MediaBox [0 0 595.28 841.89]'));
+      expect(text, contains('/Count 1'));
+
+      // Sheets lie on a fixed grid; the empty ones between are left out.
+      final far = Stroke.sealed(
+        brush: StrokeBrush.pen,
+        color: 0xFF000000,
+        minWidth: 2,
+        maxWidth: 4,
+        unit: 1,
+        samples: Float32List.fromList([3000, 100, 1, 0, 3100, 100, 1, 50]),
+      );
+      final wide = latin1.decode((await pagePdf(PageContent([line, far])))!);
+      expect(wide, contains('/Count 2'));
+      final turned = latin1.decode(
+        (await pagePdf(PageContent([line, far]), landscape: true))!,
+      );
+      expect(turned, contains('/MediaBox [0 0 841.89 595.28]'));
+      expect(turned, contains('/Count 2'));
 
       final png = await pageThumbnail(PageContent([line]));
       expect(png!.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);

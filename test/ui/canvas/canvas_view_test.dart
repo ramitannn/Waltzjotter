@@ -180,7 +180,12 @@ void main() {
 
   testWidgets('grid style is picked from the top bar', (tester) async {
     final grid = ValueNotifier('none');
-    await tester.pumpWidget(MaterialApp(home: CanvasView(grid: grid)));
+    final sheets = ValueNotifier('portrait');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CanvasView(grid: grid, sheets: sheets),
+      ),
+    );
     for (final style in ['Squares', 'Lines', 'Dots', 'None']) {
       await tester.tap(find.byTooltip('Grid'));
       await tester.pumpAndSettle();
@@ -188,6 +193,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(grid.value, style.toLowerCase());
     }
+    await tester.tap(find.byTooltip('Grid'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A4 sheets: landscape'));
+    await tester.pumpAndSettle();
+    expect(sheets.value, 'landscape');
+    expect(grid.value, 'none', reason: 'sheets and grid are separate');
+  });
+
+  testWidgets('pen tuning starts from and saves to the preferences', (
+    tester,
+  ) async {
+    final curve = ValueNotifier('firm');
+    final prediction = ValueNotifier('off');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CanvasView(pressureCurve: curve, prediction: prediction),
+      ),
+    );
+    await tester.tap(find.byTooltip('Pen settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pressure: firm'), findsOneWidget);
+    await tester.tap(find.text('Predict pen tip'));
+    await tester.pumpAndSettle();
+    expect(prediction.value, 'on');
+    expect(curve.value, 'firm');
   });
 
   testWidgets('palette docks to the side it is dragged to', (tester) async {

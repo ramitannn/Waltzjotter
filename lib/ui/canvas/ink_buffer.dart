@@ -147,6 +147,26 @@ class InkBuffer extends ChangeNotifier {
     return null;
   }
 
+  /// [hit], plus, for a sticky note, the strokes above it that lie wholly
+  /// on it, so ink written on a note moves, turns and deletes with it.
+  // shortcut: tests stroke corners, so ink in a turned note's corners stays
+  // behind; group strokes with ids if users notice.
+  List<CanvasObject> withInkOn(CanvasObject hit) {
+    if (hit is! StickyNote) return [hit];
+    final box = hit.box;
+    bool on(Bounds b) =>
+        box.contains(b.left, b.top) &&
+        box.contains(b.right, b.top) &&
+        box.contains(b.left, b.bottom) &&
+        box.contains(b.right, b.bottom);
+    final objects = page.objects;
+    return [
+      hit,
+      for (final o in objects.skip(objects.indexOf(hit) + 1))
+        if (o is Stroke && on(o.sampleBounds)) o,
+    ];
+  }
+
   /// Adds [o] on top, undoably, and selects it.
   void insert(CanvasObject o) {
     commit();

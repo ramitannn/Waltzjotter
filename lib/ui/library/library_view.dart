@@ -179,6 +179,44 @@ class _LibraryViewState extends State<LibraryView> {
     );
   }
 
+  /// Copies the library to a folder the user picks (OneDrive, say) and
+  /// closes, so the next start opens it there.
+  Future<void> _changeFolder() async {
+    final path = await getDirectoryPath(confirmButtonText: 'Use folder');
+    if (path == null || !mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Move the library?'),
+        content: Text(
+          'Your notebooks are copied to $path, unless it already holds a '
+          'Waltzjotter library, which then opens instead. The copy in '
+          '${_repo.root.path} stays as it is.\n\n'
+          'Waltzjotter closes; open it again to carry on.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(c).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(c).pop(true),
+            child: const Text('Copy and close'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      _repo.moveLibraryTo(Directory(path));
+    } on FileSystemException catch (e) {
+      _tell('Could not use that folder: ${e.message}');
+      return;
+    }
+    // A restart, not a live swap: the open repository still points here.
+    exit(0);
+  }
+
   Future<void> _deletePage(Section s, PageInfo page) async {
     if (!await confirmDelete(context, 'page "${page.title}"')) return;
     setState(() => _repo.deletePage(s, page));
@@ -402,6 +440,8 @@ class _LibraryViewState extends State<LibraryView> {
               paletteSide: _repo.paletteSide,
               onBackUp: _backUp,
               onRestore: _restore,
+              libraryFolder: _repo.root.path,
+              onChangeFolder: _changeFolder,
             ),
           ),
           const SizedBox(height: 8),

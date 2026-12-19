@@ -36,6 +36,7 @@ import 'package:waltzjotter/ui/canvas/input/pen_proximity.dart';
 import 'package:waltzjotter/ui/canvas/live_ink.dart';
 import 'package:waltzjotter/ui/canvas/painting/canvas_images.dart';
 import 'package:waltzjotter/ui/canvas/painting/object_painting.dart';
+import 'package:waltzjotter/ui/canvas/painting/page_render.dart';
 import 'package:waltzjotter/ui/canvas/painting/stroke_painting.dart';
 import 'package:waltzjotter/ui/canvas/selection_frame.dart';
 import 'package:waltzjotter/ui/canvas/shortcuts_sheet.dart';
@@ -64,6 +65,10 @@ class CanvasView extends StatefulWidget {
     this.onSaveImage,
     this.grid,
     this.paletteSide,
+    this.sheets,
+    this.pressureCurve,
+    this.penButton,
+    this.prediction,
   });
 
   /// The page to edit; a new empty one when null.
@@ -85,6 +90,15 @@ class CanvasView extends StatefulWidget {
   final ValueNotifier<String>? grid;
   final ValueNotifier<String>? paletteSide;
 
+  /// A4 sheet guide: 'portrait', 'landscape' or 'off' (see `pagePdf`).
+  final ValueNotifier<String>? sheets;
+
+  /// Pen tuning shared with the saved preferences: `PressureCurve` and
+  /// `PenButtonAction` names, prediction 'on' or 'off'. Defaults when null.
+  final ValueNotifier<String>? pressureCurve;
+  final ValueNotifier<String>? penButton;
+  final ValueNotifier<String>? prediction;
+
   @override
   State<CanvasView> createState() => _CanvasViewState();
 }
@@ -94,7 +108,15 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
   final _camera = ValueNotifier<Camera>(const Camera());
   final _pen = PenProximity();
 
-  ToolSettings _settings = const ToolSettings();
+  late ToolSettings _settings = ToolSettings(
+    pressureCurve: PressureCurve.values.byName(
+      widget.pressureCurve?.value ?? 'normal',
+    ),
+    penButton: PenButtonAction.values.byName(
+      widget.penButton?.value ?? 'erase',
+    ),
+    prediction: widget.prediction?.value != 'off',
+  );
 
   /// Palette dock side, and its offset while being dragged.
   late final _paletteSide = widget.paletteSide ?? ValueNotifier('right');
@@ -197,6 +219,9 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
 
   void _onSettings(ToolSettings s) {
     if (s.tool != InkTool.lasso) _ink.clearSelection();
+    widget.pressureCurve?.value = s.pressureCurve.name;
+    widget.penButton?.value = s.penButton.name;
+    widget.prediction?.value = s.prediction ? 'on' : 'off';
     setState(() {
       _settings = s;
       if (!s.tool.draws) _pickerOpen = false;
@@ -301,6 +326,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
 
   /// Background behind the page; never in PDF or thumbnails.
   late final _grid = widget.grid ?? ValueNotifier('none');
+  late final _sheets = widget.sheets ?? ValueNotifier('off');
 
   void _toggleRuler() {
     _rulerPointers.clear();
@@ -513,7 +539,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
             _ink.beginMove();
           } else if (_ink.hitObject(page, slop) case final hit?) {
             // Press on an object: select it and drag it straight away.
-            _ink.select([hit]);
+            _ink.select(_ink.withInkOn(hit));
             _moveStart = page;
             _ink.beginMove();
           } else {
@@ -585,8 +611,9 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
               // A tap on an already selected note or text edits it.
               final tap = (e.localPosition - _downAt).distance < 4;
               if (tap && _tapOnSelection && e is PointerUpEvent) {
-                if (_ink.selected case [final BoxedObject b]
-                    when b is TextBlock || b is StickyNote) {
+                if (_ink.selected case [final BoxedObject b, ...final ink]
+                    when (b is TextBlock || b is StickyNote) &&
+                        ink.every((o) => o is Stroke)) {
                   _startEdit(b);
                 }
               }
@@ -1042,7 +1069,8 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (_ink.selected case [final StickyNote note])
+              if (_ink.selected case [final StickyNote note, ...final ink]
+                  when ink.every((o) => o is Stroke))
                 for (final c in AppColors.stickyNotes)
                   Semantics(
                     button: true,
@@ -1050,6 +1078,7 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                     child: GestureDetector(
                       onTap: () => _ink.replaceSelection([
                         note.copyWith(color: c.toARGB32()),
+                        ...ink,
                       ]),
                       child: Padding(
                         padding: const EdgeInsets.only(left: 8),
@@ -1188,12 +1217,13 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (_grid.value != 'none')
+                        if (_grid.value != 'none' || _sheets.value != 'off')
                           RepaintBoundary(
                             child: CustomPaint(
                               painter: _GridPainter(
                                 _camera,
                                 _grid.value,
+                                _sheets.value,
                                 AppChrome.of(context).text
                                     .withValues(alpha: 0.18),
                               ),
@@ -1271,7 +1301,14 @@ class _CanvasViewState extends State<CanvasView> with TickerProviderStateMixin {
                     rulerShown: _ruler.value != null,
                     onToggleRuler: _toggleRuler,
                     grid: _grid.value,
-                    onGrid: (g) => setState(() => _grid.value = g),
+                    sheets: _sheets.value,
+                    onGrid: (g) => setState(() {
+                      if (sheetStyles.any((s) => s.$1 == g)) {
+                        _sheets.value = g;
+                      } else {
+                        _grid.value = g;
+                      }
+                    }),
                     insertItems: [
                       (
                         'Sticky note',
@@ -1358,6 +1395,7 @@ class _TopBar extends StatelessWidget {
     required this.rulerShown,
     required this.onToggleRuler,
     required this.grid,
+    required this.sheets,
     required this.onGrid,
     required this.insertItems,
   });
@@ -1368,6 +1406,9 @@ class _TopBar extends StatelessWidget {
   final bool rulerShown;
   final VoidCallback onToggleRuler;
   final String grid;
+  final String sheets;
+
+  /// A grid style or a sheet style from the grid menu.
   final ValueChanged<String> onGrid;
 
   /// Insert menu entries: label, icon, action.
@@ -1428,6 +1469,13 @@ class _TopBar extends StatelessWidget {
               CheckedPopupMenuItem(
                 value: value,
                 checked: value == grid,
+                child: Text(label),
+              ),
+            const PopupMenuDivider(),
+            for (final (value, label) in sheetStyles)
+              CheckedPopupMenuItem(
+                value: value,
+                checked: value == sheets,
                 child: Text(label),
               ),
           ],
@@ -1520,6 +1568,13 @@ void _applyCamera(Canvas canvas, Camera cam) {
 }
 
 /// Grid choices for the top bar and settings: stored value, label.
+/// A4 sheet guide choices, as in the grid menu.
+const sheetStyles = [
+  ('portrait', 'A4 sheets: portrait'),
+  ('landscape', 'A4 sheets: landscape'),
+  ('off', 'A4 sheets: off'),
+];
+
 const gridStyles = [
   ('none', 'None'),
   ('dots', 'Dots'),
@@ -1530,14 +1585,37 @@ const gridStyles = [
 /// Dots, squares or ruled lines every 32 page units, spaced out in powers
 /// of two when zoomed out so there are never more than a few thousand.
 class _GridPainter extends CustomPainter {
-  _GridPainter(this.camera, this.style, this.color) : super(repaint: camera);
+  _GridPainter(this.camera, this.style, this.sheets, this.color)
+    : super(repaint: camera);
 
   final ValueNotifier<Camera> camera;
   final String style;
+  final String sheets;
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (sheets != 'off') _paintSheets(canvas, size);
+    if (style != 'none') _paintGrid(canvas, size);
+  }
+
+  /// A4 sheet borders on the fixed grid `pagePdf` prints.
+  void _paintSheets(Canvas canvas, Size size) {
+    final cam = camera.value;
+    final tw = (sheets == 'landscape' ? a4Long : a4Short) * cam.scale;
+    final th = (sheets == 'landscape' ? a4Short : a4Long) * cam.scale;
+    final paint = Paint()
+      ..color = color.withValues(alpha: math.min(1, color.a * 3))
+      ..strokeWidth = 1.5;
+    for (var x = cam.x % tw; x < size.width; x += tw) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    for (var y = cam.y % th; y < size.height; y += th) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  void _paintGrid(Canvas canvas, Size size) {
     final cam = camera.value;
     var step = 32 * cam.scale;
     while (step < 16) {
@@ -1571,7 +1649,10 @@ class _GridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GridPainter old) =>
-      old.camera != camera || old.style != style || old.color != color;
+      old.camera != camera ||
+      old.style != style ||
+      old.sheets != sheets ||
+      old.color != color;
 }
 
 class _CommittedPainter extends CustomPainter {

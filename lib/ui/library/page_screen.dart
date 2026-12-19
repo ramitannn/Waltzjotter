@@ -137,7 +137,10 @@ class _PageScreenState extends State<PageScreen> {
 
   /// Asks where to save, then writes the page as a PDF.
   Future<void> _exportPdf() async {
-    final pdf = await pagePdf(_content);
+    final pdf = await pagePdf(
+      _content,
+      landscape: widget.repository.sheets.value == 'landscape',
+    );
     if (pdf == null) {
       _tell('Nothing to export: the page is empty.');
       return;
@@ -171,6 +174,10 @@ class _PageScreenState extends State<PageScreen> {
       onSaveImage: widget.repository.saveImage,
       grid: widget.repository.grid,
       paletteSide: widget.repository.paletteSide,
+      sheets: widget.repository.sheets,
+      pressureCurve: widget.repository.pressureCurve,
+      penButton: widget.repository.penButton,
+      prediction: widget.repository.prediction,
       header: Material(
         color: chrome.surface,
         elevation: 2,

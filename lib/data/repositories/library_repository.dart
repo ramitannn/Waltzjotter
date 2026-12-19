@@ -18,7 +18,8 @@ import 'package:waltzjotter/domain/models/page_content.dart';
 /// - `thumbs/<id>.png`, `thumbs/<id>-dark.png`: page previews for the
 ///   library grid, on light and on dark paper.
 /// - `settings.json`: app preferences, kept apart so backups never carry
-///   them.
+///   them. It lives in [settingsDir], which stays in `%APPDATA%` when the
+///   library is moved (see [moveLibraryTo]).
 ///
 /// Every write goes to a temporary file that then replaces the real one,
 /// so a crash mid-write never leaves a half-written file. A file that
@@ -27,17 +28,28 @@ import 'package:waltzjotter/domain/models/page_content.dart';
 /// shortcut: synchronous IO on the UI thread; fine for pages up to a few
 /// MB, move writes to an isolate if saving ever shows up in frame times.
 class LibraryRepository {
-  LibraryRepository(this.root);
+  LibraryRepository(this.root, {Directory? settingsDir})
+    : settingsDir = settingsDir ?? root;
 
-  /// `%APPDATA%\Waltzjotter`.
-  factory LibraryRepository.appData() => LibraryRepository(
-    Directory(
+  /// `%APPDATA%\Waltzjotter`, or the library folder chosen there.
+  factory LibraryRepository.appData() {
+    final home = Directory(
       '${Platform.environment['APPDATA'] ?? Directory.current.path}'
       '${Platform.pathSeparator}Waltzjotter',
-    ),
-  );
+    );
+    final chosen = _readPrefs(_settingsFile(home))['library'];
+    // A missing folder (an unmounted drive) falls back to the default,
+    // which Settings shows.
+    return LibraryRepository(
+      chosen is String && Directory(chosen).existsSync()
+          ? Directory(chosen)
+          : home,
+      settingsDir: home,
+    );
+  }
 
   final Directory root;
+  final Directory settingsDir;
 
   static const int _version = 1;
 
@@ -76,6 +88,31 @@ class LibraryRepository {
     'left',
   ]);
 
+  /// A4 sheet guide on the canvas, also the PDF's sheets: 'portrait',
+  /// 'landscape' or 'off' (PDF then uses portrait).
+  late final ValueNotifier<String> sheets = _pref('sheets', const [
+    'portrait',
+    'landscape',
+    'off',
+  ]);
+
+  /// Pen tuning, by the `PressureCurve` and `PenButtonAction` names, and
+  /// the predicted pen tip ('on' or 'off').
+  late final ValueNotifier<String> pressureCurve = _pref('pressure', const [
+    'normal',
+    'light',
+    'firm',
+  ]);
+  late final ValueNotifier<String> penButton = _pref('penButton', const [
+    'erase',
+    'pan',
+    'lasso',
+  ]);
+  late final ValueNotifier<String> prediction = _pref('prediction', const [
+    'on',
+    'off',
+  ]);
+
   late final Map<String, Object?> _prefs = _loadPrefs();
 
   /// A preference stored under [key]; the first of [allowed] when missing
@@ -87,15 +124,60 @@ class LibraryRepository {
     );
     return notifier..addListener(() {
       _prefs[key] = notifier.value;
-      _writeAtomic(
-        File(_path('settings.json')),
-        utf8.encode(jsonEncode(_prefs)),
-      );
+      _savePrefs();
     });
   }
 
+  void _savePrefs() =>
+      _writeAtomic(_settingsFile(settingsDir), utf8.encode(jsonEncode(_prefs)));
+
+  static File _settingsFile(Directory dir) =>
+      File('${dir.path}${Platform.pathSeparator}settings.json');
+
+  /// Reads settings without setting a bad file aside; [_loadPrefs] does
+  /// that once the repository opens.
+  static Map<String, Object?> _readPrefs(File file) {
+    try {
+      if (jsonDecode(file.readAsStringSync())
+          case final Map<String, Object?> m) {
+        return m;
+      }
+    } on Exception {
+      // Missing or unreadable: defaults.
+    }
+    return {};
+  }
+
+  /// Makes [target] the library folder from the next start. The library
+  /// is copied there first unless [target] already holds one, which is
+  /// then used as it is. The current folder is left untouched.
+  void moveLibraryTo(Directory target) {
+    if (!File('${target.path}${Platform.pathSeparator}library.json')
+        .existsSync()) {
+      for (final name in const ['pages', 'images', 'thumbs']) {
+        final from = Directory(_path(name));
+        if (!from.existsSync()) continue;
+        final to = Directory('${target.path}${Platform.pathSeparator}$name')
+          ..createSync(recursive: true);
+        for (final f in from.listSync().whereType<File>()) {
+          f.copySync(
+            '${to.path}${Platform.pathSeparator}'
+            '${f.uri.pathSegments.last}',
+          );
+        }
+      }
+      // The index goes last, so a copy cut short is redone in full.
+      _writeAtomic(
+        File('${target.path}${Platform.pathSeparator}library.json'),
+        utf8.encode(_encodeIndex(notebooks)),
+      );
+    }
+    _prefs['library'] = target.path;
+    _savePrefs();
+  }
+
   Map<String, Object?> _loadPrefs() {
-    final file = File(_path('settings.json'));
+    final file = _settingsFile(settingsDir);
     if (file.existsSync()) {
       try {
         if (jsonDecode(file.readAsStringSync())

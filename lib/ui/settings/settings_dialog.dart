@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:waltzjotter/ui/canvas/canvas_view.dart' show gridStyles;
 
 /// App settings: light or dark ([theme]), page [grid] and [paletteSide]
-/// (see `LibraryRepository`), and the library's backup and restore.
+/// (see `LibraryRepository`), the library's backup and restore, and the
+/// folder it lives in ([libraryFolder]).
 Future<void> showSettings(
   BuildContext context, {
   required ValueNotifier<String> theme,
@@ -10,6 +11,8 @@ Future<void> showSettings(
   required ValueNotifier<String> paletteSide,
   required VoidCallback onBackUp,
   required VoidCallback onRestore,
+  required String libraryFolder,
+  required VoidCallback onChangeFolder,
 }) => showDialog<void>(
   context: context,
   builder: (c) {
@@ -84,6 +87,13 @@ Future<void> showSettings(
               leading: const Icon(Icons.unarchive_outlined),
               title: const Text('Restore from backup'),
               onTap: closeThen(onRestore),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.folder_outlined),
+              title: const Text('Library folder'),
+              subtitle: Text(libraryFolder),
+              onTap: closeThen(onChangeFolder),
             ),
             // Placeholder: sync is planned, not built (see docs/HANDOFF.md).
             const ListTile(
